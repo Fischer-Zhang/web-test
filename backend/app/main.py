@@ -1,0 +1,45 @@
+from __future__ import annotations
+
+from fastapi import FastAPI, Request, Response
+from starlette.middleware.base import BaseHTTPMiddleware
+
+from app.api.routes import auth as auth_routes
+from app.api.routes import change_log as change_log_routes
+from app.api.routes import dashboard as dashboard_routes
+from app.api.routes import health as health_routes
+from app.api.routes import overview as overview_routes
+
+MUTATING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+CSRF_HEADER = "x-requested-with"
+CSRF_HEADER_VALUE = "web"
+
+
+class SimpleCsrfMiddleware(BaseHTTPMiddleware):
+    """Auth cookies are httpOnly + SameSite=Lax, which already blocks most
+    CSRF. This adds a second, independent check: a real cross-site <form>
+    POST (or a plain cross-origin fetch) cannot set this custom header
+    without triggering a CORS preflight that this API doesn't allow (no CORS
+    middleware is registered at all -- the frontend is always served
+    same-origin, see deploy/Caddyfile and frontend/vite.config.ts), so any
+    mutating request missing the header is rejected outright.
+    """
+
+    async def dispatch(self, request: Request, call_next):
+        if request.method in MUTATING_METHODS and request.url.path.startswith("/api"):
+            if request.headers.get(CSRF_HEADER, "").lower() != CSRF_HEADER_VALUE:
+                return Response(status_code=403, content="缺少必要的請求標頭", media_type="text/plain")
+        return await call_next(request)
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(title="參數主控台 API", version="0.1.0")
+    app.add_middleware(SimpleCsrfMiddleware)
+    app.include_router(health_routes.router)
+    app.include_router(auth_routes.router)
+    app.include_router(dashboard_routes.router)
+    app.include_router(overview_routes.router)
+    app.include_router(change_log_routes.router)
+    return app
+
+
+app = create_app()

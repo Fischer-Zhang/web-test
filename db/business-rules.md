@@ -1,0 +1,102 @@
+# `param_store` 業務規則參考
+
+這份文件整理從既有 Excel/VBA 系統（`預設值參數主控台.xlsm`，**本身不進版控**，含真實生產資料）反推、並對照正式資料庫 `information_schema` 查詢結果確認過的業務規則。寫代碼前先看這份，不確定時以資料庫實際結構（`db/schema_reference.sql`，已核對過一輪，兩處例外見檔頭註解）為準。
+
+完整的方案背景、技術選型與理由，見倉庫外的方案文件（`vue-vite-mysql-fastapi` 方案）；這裡只收斂「寫程式會用到的具體規則」。
+
+## 1. 資料表總覽
+
+| 資料表 | 對應 Excel 分頁 / grid_code | 管理方式 |
+|---|---|---|
+| `steel_grades`, `steel_compositions`, `steel_annealing` | 鋼種清單／鋼種編輯 | 專屬表單（非通用引擎） |
+| `tolerance_segments`, `tolerance_values` | 公差清單 | 專屬表單，段級並發鎖（見第 3 節） |
+| `anneal_preset_custom` | 退火客製（`grid_code=anneal_cus`） | 通用表格引擎 |
+| `preset_bar_form` | 直棒型體（`grid_code=bar_form`） | 通用表格引擎 |
+| `preset_coil_form` | 盤線型體（`grid_code=coil_form`） | 通用表格引擎 |
+| `preset_packing_methods` | 包裝方式（`grid_code=packing`） | 通用表格引擎 |
+| `preset_basic_values` | 金相局部表面（`grid_code=mls_defaults`） | 通用表格引擎 |
+| `corner_radius` | **R角大小**（`grid_code=corner_radius`，Excel 尚無對應分頁，網頁版新增） | 通用表格引擎 |
+| `prop_items`, `prop_item_links` | 性質項目維護／管理項目 | 通用表格引擎 + 樹狀邏輯 |
+| `console_modules` / `console_grids` / `console_fields` | （無對應分頁，是驅動其他頁面的設定表） | 唯讀給應用程式用 |
+| `change_log` | 修改紀錄 | 兩邊都寫 |
+| `v_param_overview`（view） | 總覽 | 唯讀 |
+
+**不在範圍內**：`grid_code='anneal_std'` 的 `console_fields` 設定是孤兒資料（引用的欄位在任何資料表都找不到，對照修改紀錄「退火標準（已停用）」判斷是被取代的舊設計），以及 `test` 資料表（疑似資料檢核用暫存表）——兩者網頁系統都不處理。
+
+## 2. 下拉選單與靜態清單（原「清單」工作表）
+
+- **即時查詢**（對應 VBA `LoadLists`，各自 `SELECT DISTINCT ... ORDER BY`）：
+  - 國籍規格 ← `steel_grades.standard`
+  - 類別 ← `steel_grades.category`
+  - 退火型式 ← `steel_annealing.anneal_type`
+- **靜態清單**（不查資料庫，維護在應用程式常數裡）：
+  - 使用狀態：`使用中`, `停用`
+  - 元素（鋼種成分表的元素下拉，依原「清單」工作表 E 欄順序）：
+    `C, Si, Mn, P, S, Cr, Mo, Ni, V, B, Pb, Cu, W, Nb, Ti, Al, Co, N`
+
+## 3. 樂觀並發控制（三種模式，缺一不可，因為 Excel 還在並行寫入）
+
+1. **`steel_grades`**：`version` 欄位，`UPDATE ... SET ..., version=version+1 WHERE id=? AND version=?`，0 筆受影響＝衝突（409）。
+2. **通用表格**（`anneal_cus`、`bar_form`、`coil_form`、`packing`、`mls_defaults`、`corner_radius`、`prop_items`）：沒有 `version` 欄位。前端保留載入時的「快照」，存檔送出「哪些欄位變了、舊值是什麼」，後端組 `UPDATE ... SET 改過的欄位=新值 WHERE 識別鍵=? AND 改過的欄位=舊值`；逐列判斷，沒衝突的列照樣存檔。
+3. **公差（`tolerance_segments` + `tolerance_values`）是第三種、獨立的模式**：
+   - `tolerance_segments.version` 被當成**整個尺寸段**的鎖，不論段本身欄位有沒有變，只要段底下任何一格公差值被改，就先 `UPDATE tolerance_segments SET updated_by=?, version=version+1 WHERE id=? AND version=?`。
+   - **只要有任何一段鎖定失敗，整批全部回滾**（跟模式 2 的「逐列部分成功」不同，這裡是 all-or-nothing）。
+   - 鎖定都成功後，才對 `tolerance_values` 做**沒有舊值比對、直接覆蓋**的 `UPDATE`／`INSERT`（子表不再做 cell 級別衝突偵測）。
+
+`console_fields.is_key` 不等於資料庫的 `PRIMARY KEY`：前者是給修改紀錄裡的可讀識別字串用的（例如 `anneal_cus` 把可為 NULL 的 `size_min_mm` 也算進識別字串，但它不在資料庫的複合主鍵裡）。並發控制一定要用資料庫真正的主鍵/唯一鍵，不能拿 `is_key` 湊數。
+
+## 4. 修改紀錄格式
+
+寫入 `change_log` 的五個欄位，Excel 和網頁版要完全一致：
+
+| 欄位 | 內容 |
+|---|---|
+| `action_type` | `新增` / `修改` / `啟用` / `停用`（`is_active`/`status` 欄位從 0→1 或 1→0 時，記成「啟用」「停用」而不是「修改」） |
+| `table_name` | 實際資料表名稱（`anneal_preset_custom`、`steel_grades`...），不是 grid_code 或中文頁名 |
+| `record_key` | 這筆資料的可讀識別字串（見第 3 節 `is_key` 的用法；樹狀資料用 `item_code`） |
+| `changed_by` | 操作者顯示名稱。Excel 寫 Windows 帳號或「真實姓名 (帳號)」；網頁版寫 `app_users.display_name`，兩邊的字串不要求能互相解析，只要人看得懂是誰改的就好 |
+| `change_note` | 人類可讀的一行說明，例如「保溫溫度(℃) 原值 760->780」 |
+
+## 5. `v_param_overview` 實際涵蓋範圍
+
+只有 3 大類、4 個 UNION ALL 分支（見 `db/schema_reference.sql` 結尾的完整定義）：
+
+1. **尺寸公差**：`tolerance_segments` + `tolerance_values`
+2. **材質 › 化學成分**：`steel_grades` + `steel_compositions`（group by grade，一列顯示整組成分）
+3. **材質 › 退火條件** 與 **材質 › 退火後硬度**：`steel_grades` + `steel_annealing`（兩個分支，後者只在 `hrb_min`/`hrb_max` 任一不是 NULL 時出現）
+4. **退火預設 › 客製退火條件**：`anneal_preset_custom`
+
+**不包含**型體（直棒/盤線）、包裝方式、R角大小、性質項目——這些目前只能在各自的頁面看，不會出現在總覽搜尋結果裡。網頁版「總覽」頁先維持這個範圍，不要自行擴充（除非之後有人明確決定要擴充這個 view）。
+
+## 6. 鋼種標準退火條件的衍生欄位
+
+`steel_annealing.heat_hours` / `cool_hours` / `hrb_center` 是 MySQL 的 `STORED GENERATED` 欄位（資料庫自動算，應用程式的 INSERT/UPDATE 絕對不能寫這三欄，寫了會報錯）。公司規範（原「退火規範」分頁，`二、公司退火規範`）：
+
+- 升溫曲線：全部升溫至 550℃ 恆溫 1 小時，再升溫至保溫溫度
+- 氮氣規範：550°C 開始用 25~30 MM³/Hr，填滿整爐後改用 5~7 MM³/Hr，持續到關爐
+- 木精規範：保溫溫度 ≥ 620°C 時須使用木精；升溫時溫度至 550°C 開始加入；降溫時溫度低於 620°C 結束加入（單位 cc/分）
+- 各爐木精量：A爐 30、B爐 30、C爐 12、D爐 28（cc/分）
+
+`db/schema_reference.sql` 裡這三個生成欄位的運算式是**本機開發用的最佳猜測**（依上面的升溫曲線反推：`heat_hours ≈ (hold_temp-550)/heat_rate`、`cool_hours ≈ (hold_temp-cool_to_temp)/cool_rate`、`hrb_center ≈ ROUND((hrb_min+hrb_max)/2)`），不是從正式資料庫核對過的真正運算式——`information_schema.COLUMNS` 不會回傳 `GENERATION_EXPRESSION`。要改動任何依賴這三欄精確數值的邏輯前，先對正式資料庫跑 `SHOW CREATE TABLE steel_annealing` 確認真正公式。
+
+## 7. 併爐分組演算法（`HeatTreat.Furnace_Build`，待移植到後端）
+
+來源資料：使用中鋼種的標準退火條件（`hold_temp`/`hold_hours`） + 啟用中的客製退火條件（`soak_temp`/`soak_hours`），合併後依下列規則分組：
+
+1. **先依時數分群**：由短到長排序，和該群最短時數的差不超過「時數容許範圍」（使用者可調，Excel 預設 0h）。
+2. **同一時數群內再依溫度分組**：和該組最低溫的差不超過「溫度容許範圍」（使用者可調，Excel 預設 20℃）。
+3. 分組依「最低溫、最短時數」排序後，每組顯示為一欄：`{溫度範圍}℃ × {時數範圍}h ({筆數}筆)`。
+4. 分組數不能超過可顯示的欄數上限，超過要請使用者放寬容許範圍（不是靜默截斷）。
+
+## 8. 鋼種編輯表單的跨欄驗證規則（`SteelConsole.Grade_Save`）
+
+- HRB 下限不可大於 HRB 上限。
+- 爐冷至溫度必須低於保溫溫度。
+- 升溫速率、爐冷速率都必須大於 0。
+- 化學成分：至少要填一個元素；同一元素不可重複；含量下限不可大於上限；含量必須介於 0–100；沒改過的元素保留原始文字寫法（例如 `≤0.030`），改過的才用「下限-上限」或「≤上限」「≥下限」格式重新產生。
+- 名稱重複（`steel_grades.name` 唯一鍵衝突）要轉成好懂的訊息，不要讓資料庫的 `Duplicate entry` 原文穿透給使用者。
+
+## 9. 公差頁的數值規則（`SteelConsole.Tol_Save`）
+
+- 公差值必須是數字、介於 0–10 mm、最多小數 3 位。
+- 其餘並發控制細節見第 3 節第 3 點。

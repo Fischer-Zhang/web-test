@@ -1,0 +1,14 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family:
+    "Noto Sans TC",
+    -apple-system,
+    "Segoe UI",
+    "Microsoft JhengHei",
+    sans-serif;
+  color: #1f2d3d;
+}

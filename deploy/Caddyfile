@@ -1,0 +1,38 @@
+# Runs on the Windows host (same machine as MySQL/param_store). Serves the
+# built frontend as static files and reverse-proxies /api/* to the FastAPI
+# backend (uvicorn, run as a Windows service via NSSM -- see nssm-setup.md).
+#
+# Same-origin by design: the browser only ever talks to this one address, so
+# the backend needs no CORS config and the auth cookies (httpOnly,
+# SameSite=Lax) work without any cross-site complications. See the plan's
+# "整體架構" section for why.
+#
+# `tls internal` issues a self-signed cert from Caddy's own local CA, which
+# is fine for an internal LAN tool -- each client machine needs to trust that
+# CA once (Caddy prints how, or see https://caddyserver.com/docs/automatic-https#local-https).
+# Swap it for a real cert directive if this ever gets a public domain.
+
+{$SITE_ADDRESS:localhost} {
+	tls internal
+
+	@api path /api/*
+	handle @api {
+		reverse_proxy 127.0.0.1:8000
+	}
+
+	handle {
+		# Absolute path on the Windows host to the repo's frontend/dist,
+		# rebuilt by deploy.ps1 on every deploy. Forward slashes work fine in
+		# Caddy on Windows too.
+		root * C:/apps/web-test/frontend/dist
+		try_files {path} /index.html
+		encode gzip
+		file_server
+	}
+}
+
+# Plain-HTTP requests get redirected to the HTTPS site above instead of
+# silently failing.
+http://{$SITE_ADDRESS:localhost} {
+	redir https://{host}{uri} permanent
+}

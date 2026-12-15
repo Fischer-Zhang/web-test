@@ -1,0 +1,34 @@
+# Local development only. Spins up a MySQL 8 container that mirrors
+# param_store's confirmed structure (db/schema_reference.sql), seeded empty
+# (no real production data -- see db/business-rules.md for why), so backend
+# and frontend development never touches the real factory database.
+#
+# Usage:
+#   docker compose -f docker-compose.dev.yml up -d
+#   docker compose -f docker-compose.dev.yml down          # keep the data volume
+#   docker compose -f docker-compose.dev.yml down -v       # wipe it and start clean
+services:
+  mysql:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: devroot
+      MYSQL_DATABASE: param_store
+      MYSQL_USER: webapp_svc
+      MYSQL_PASSWORD: devpass
+    ports:
+      # 3307 on the host, not 3306, so this never collides with a MySQL
+      # server (or client-only install) already on the dev machine.
+      - "3307:3306"
+    volumes:
+      - mysql_dev_data:/var/lib/mysql
+      - ./db/schema_reference.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_0900_ai_ci
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-pdevroot"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  mysql_dev_data:

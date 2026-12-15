@@ -1,0 +1,42 @@
+# --- secrets / local config ---
+.env
+.env.*
+!.env.example
+backend/.env
+frontend/.env
+frontend/.env.local
+
+# --- source material that must never leave this machine ---
+*.xlsm
+*.xlsm:Zone.Identifier
+
+# --- Python ---
+backend/.venv/
+**/__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+backend/htmlcov/
+backend/.coverage
+
+# --- Node / Vite ---
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+npm-debug.log*
+# TypeScript's own incremental-build cache (from `vue-tsc -b`), machine-local.
+frontend/*.tsbuildinfo
+# Regenerated on every `npm run dev`/`build` by unplugin-auto-import /
+# unplugin-vue-components (vite.config.ts) -- confirmed the build still
+# succeeds from a clean checkout without these present.
+frontend/src/auto-imports.d.ts
+frontend/src/components.d.ts
+
+# --- editors / OS ---
+.DS_Store
+.vscode/
+*.swp
+
+# --- local dev data ---
+docker/mysql-data/

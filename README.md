@@ -1,0 +1,93 @@
+# 預設值參數主控台（網頁版）
+
+把既有「預設值參數主控台」Excel/VBA 系統（管理鋼種、公差、退火條件等製程參數）重建成 Vue + FastAPI 網頁系統，資料庫沿用原本的 MySQL `param_store`，與 Excel 並行一段時間後再逐步停用。
+
+- **完整設計方案**：見方案文件（架構、技術選型、三種樂觀並發控制模式、分階段計畫）。
+- **業務規則參考**：[`db/business-rules.md`](db/business-rules.md) — 從 VBA 反推、已對照正式資料庫核對過的欄位規則、驗證規則、`change_log` 格式等，寫程式前先看這份。
+- **資料庫結構參考**：[`db/schema_reference.sql`](db/schema_reference.sql) — 唯讀參考，同時也是本機開發用 MySQL 容器的建表腳本。
+
+## 目前狀態
+
+**Phase 1（認證）+ Phase 2（唯讀頁面）已完成並驗證**：
+- repo 骨架、CI、本機 docker-compose MySQL、`db/dev_seed.sql`（本機開發用的假資料）
+- 後端 FastAPI：認證（登入／refresh／登出，httpOnly cookie、CSRF 標頭檢查、Argon2 密碼雜湊、JWT）；`GET /api/dashboard`、`GET /api/overview`、`GET /api/change-log` 三個唯讀端點
+- 前端 Vue 3 + Vite + Element Plus：登入頁、共用版面（`AppLayout.vue`，含導覽列）、主控台（真實統計卡片＋最近修改）、總覽（搜尋＋分頁）、修改紀錄（依資料表篩選＋分頁）
+
+全部端點都用真實 HTTP 呼叫（含透過 Vite dev proxy 的完整路徑）驗證過，不只是看程式邏輯；pytest／vitest／ruff／mypy／eslint／vue-tsc／build 全部通過。後續（鋼種清單、公差清單、通用表格引擎、併爐分組、退火規範報表、使用者管理頁）按方案的分階段計畫陸續加上。
+
+## 專案結構
+
+```
+backend/     FastAPI（見 backend/app/，ORM 混合策略：app_ 表用 SQLAlchemy ORM，
+             既有 Excel 資料表用 LegacyBase，Alembic 永遠不會碰到後者）
+frontend/    Vue 3 + Vite + TypeScript + Element Plus + Pinia
+db/          業務規則文件、資料庫結構參考
+deploy/      Windows 主機佈署用的 Caddyfile、deploy.ps1、一次性安裝步驟
+.github/     CI（lint + typecheck + test，兩邊都有）
+docker-compose.dev.yml   本機開發用 MySQL 容器，不連正式 param_store
+```
+
+## 本機開發
+
+### 需求
+- Python 3.10 或 3.11+、Node.js 20+、Docker
+
+### 1. 啟動本機開發用 MySQL
+```bash
+docker compose -f docker-compose.dev.yml up -d
+```
+這會起一個空的 MySQL 容器，結構跟正式 `param_store` 一致（`db/schema_reference.sql`），**不含任何正式資料**。`down -v` 可以整個重置。
+
+### 2. 後端
+```bash
+cd backend
+python -m venv .venv          # 若系統沒有 ensurepip，改用 `pip install --user virtualenv && python -m virtualenv .venv`
+source .venv/bin/activate     # Windows: .venv\Scripts\activate
+pip install -r requirements-dev.txt
+cp .env.example .env          # 預設值就能接本機的 docker MySQL，不用改
+python -m alembic upgrade head
+python scripts/create_user.py --username admin --password "一組密碼" --display-name "你的名字" --role admin
+uvicorn app.main:app --reload --port 8000
+```
+
+### 3. 前端（另開一個終端機）
+```bash
+cd frontend
+npm install
+npm run dev
+```
+打開 http://localhost:5173，用剛剛建立的帳號登入。Vite dev server 會把 `/api/*` 轉給 `127.0.0.1:8000`，瀏覽器只會看到單一來源，跟正式環境（Caddy 同源代理）行為一致。
+
+## 測試
+
+```bash
+# 後端
+cd backend && source .venv/bin/activate
+python -m ruff check app scripts alembic
+python -m mypy app
+python -m pytest -q
+
+# 前端
+cd frontend
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
+
+CI（`.github/workflows/ci.yml`）在每次 push / PR 都會自動跑這些（後端的部分含一個 MySQL service container）。
+
+## 佈署
+
+正式環境是另一台跑 MySQL 的 Windows 主機。第一次佈署前的手動安裝步驟見 [`deploy/nssm-setup.md`](deploy/nssm-setup.md)；裝好之後，之後每次更新只要在那台主機上跑：
+```powershell
+cd C:\apps\web-test
+.\deploy\deploy.ps1
+```
+部署時機刻意不自動化（不接 CI/CD webhook）——這是工廠在用的正式參數系統，何時換版要人為決定。
+
+## 安全性提醒
+
+- 後端連線不用 Excel 現在用的 `root`，另外建一個權限收斂過的 `webapp_svc` 帳號（授權清單見 `db/business-rules.md`）。
+- `backend/.env`、正式環境的任何密碼/JWT 密鑰都不進版控。
+- `預設值參數主控台.xlsm`（含真實生產資料）**不要**加進這個 repo。

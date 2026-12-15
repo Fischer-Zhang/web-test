@@ -66,17 +66,14 @@ def legacy_db():
         db.commit()
 
 
-@pytest.fixture
-def viewer_client(client: TestClient, db_session) -> TestClient:
-    """A TestClient already logged in as a fresh, unique `viewer` account --
-    for the read-only Phase 2 endpoints, which any role can read."""
-    username = f"viewer_{uuid4().hex[:8]}"
+def _login_as(client: TestClient, db_session, role: UserRole, display_name: str) -> TestClient:
+    username = f"{role.value}_{uuid4().hex[:8]}"
     db_session.add(
         AppUser(
             username=username,
             password_hash=hash_password("pw"),
-            display_name="唯讀測試",
-            role=UserRole.viewer,
+            display_name=display_name,
+            role=role,
             is_active=True,
         )
     )
@@ -86,3 +83,17 @@ def viewer_client(client: TestClient, db_session) -> TestClient:
     )
     assert resp.status_code == 200
     return client
+
+
+@pytest.fixture
+def viewer_client(client: TestClient, db_session) -> TestClient:
+    """A TestClient already logged in as a fresh, unique `viewer` account --
+    for read-only endpoints, which any role can read."""
+    return _login_as(client, db_session, UserRole.viewer, "唯讀測試")
+
+
+@pytest.fixture
+def editor_client(client: TestClient, db_session) -> TestClient:
+    """A TestClient already logged in as a fresh, unique `editor` account --
+    for endpoints that write data (e.g. POST /api/grids/{code})."""
+    return _login_as(client, db_session, UserRole.editor, "編輯測試")

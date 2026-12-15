@@ -1,0 +1,59 @@
+from __future__ import annotations
+
+from typing import Any
+
+from pydantic import BaseModel
+
+
+class GridListItem(BaseModel):
+    grid_code: str
+    title: str
+    subtitle: str | None
+
+
+class GridFieldSchema(BaseModel):
+    column_name: str
+    label: str
+    data_type: str
+    edit_mode: str
+    is_required: bool
+    min_value: float | None
+    max_value: float | None
+    is_key: bool
+    list_values: list[str] | None
+    order_group: str | None
+    order_seq: int | None
+    group_required: bool
+
+
+class GridSchemaResponse(BaseModel):
+    grid_code: str
+    title: str
+    subtitle: str | None
+    fields: list[GridFieldSchema]
+
+
+class GridRowsResponse(BaseModel):
+    grid_code: str
+    rows: list[dict[str, Any]]
+
+
+class GridSaveRow(BaseModel):
+    is_new: bool
+    # Current (possibly edited) value for every column with edit_mode in
+    # ('Y','NEW') on a new row, or just 'Y' on an existing one.
+    values: dict[str, Any]
+    # Required when is_new=False: the exact values as loaded, for every
+    # is_key column (to locate the row) and every edit_mode='Y' column (to
+    # detect what changed and build the old-value-match WHERE condition).
+    # See app/services/grid_engine/service.py:save_rows.
+    snapshot: dict[str, Any] | None = None
+
+
+class GridSaveRequest(BaseModel):
+    rows: list[GridSaveRow]
+
+
+class GridSaveResult(BaseModel):
+    inserted: int
+    updated: int

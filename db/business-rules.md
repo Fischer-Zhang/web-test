@@ -34,14 +34,14 @@
   - 元素（鋼種成分表的元素下拉，依原「清單」工作表 E 欄順序）：
     `C, Si, Mn, P, S, Cr, Mo, Ni, V, B, Pb, Cu, W, Nb, Ti, Al, Co, N`
 
-## 3. 樂觀並發控制（三種模式，缺一不可，因為 Excel 還在並行寫入）
+## 3. 樂觀並發控制（兩種模式，缺一不可，因為 Excel 還在並行寫入）
+
+> **更正（Phase 3 實作時重新逐行核對 `GridEngine.DoSave` 原始碼才發現）**：原本這裡寫「通用表格逐列判斷、沒衝突的列照樣存檔」是**錯的**。完整讀過 `DoSave` 188 行後確認：修改的衝突/重複檢查**全部跑完**才判斷，只要有任何一列衝突或重複，就 `SafeRollback`、直接 `Exit Sub`——新增、修改、連修改紀錄都**完全沒有寫入**。這跟公差的 all-or-nothing 其實是同一種模式，差別只在「用什麼當鎖」。
 
 1. **`steel_grades`**：`version` 欄位，`UPDATE ... SET ..., version=version+1 WHERE id=? AND version=?`，0 筆受影響＝衝突（409）。
-2. **通用表格**（`anneal_cus`、`bar_form`、`coil_form`、`packing`、`mls_defaults`、`corner_radius`、`prop_items`）：沒有 `version` 欄位。前端保留載入時的「快照」，存檔送出「哪些欄位變了、舊值是什麼」，後端組 `UPDATE ... SET 改過的欄位=新值 WHERE 識別鍵=? AND 改過的欄位=舊值`；逐列判斷，沒衝突的列照樣存檔。
-3. **公差（`tolerance_segments` + `tolerance_values`）是第三種、獨立的模式**：
-   - `tolerance_segments.version` 被當成**整個尺寸段**的鎖，不論段本身欄位有沒有變，只要段底下任何一格公差值被改，就先 `UPDATE tolerance_segments SET updated_by=?, version=version+1 WHERE id=? AND version=?`。
-   - **只要有任何一段鎖定失敗，整批全部回滾**（跟模式 2 的「逐列部分成功」不同，這裡是 all-or-nothing）。
-   - 鎖定都成功後，才對 `tolerance_values` 做**沒有舊值比對、直接覆蓋**的 `UPDATE`／`INSERT`（子表不再做 cell 級別衝突偵測）。
+2. **通用表格（`anneal_cus`、`bar_form`、`coil_form`、`packing`、`mls_defaults`、`corner_radius`、`prop_items`）與公差（`tolerance_segments`+`tolerance_values`）共用同一種「舊值比對 + 整批 all-or-nothing」模式**，只是鎖定的對象不同：
+   - **通用表格**：沒有 `version` 欄位。前端保留載入時的「快照」，存檔送出「哪些欄位變了、舊值是什麼」；後端對**每一列修改**組 `UPDATE ... SET 改過的欄位=新值 WHERE 識別鍵（is_key）=? AND 改過的欄位=舊值`（舊值比對一律用 MySQL 的 `<=>`，NULL-safe，否則識別欄或被改欄原本是 NULL 時永遠對不上）。**所有修改都跑完後才檢查**：只要有任何一列是 0 筆受影響（衝突）或 >1 筆受影響（重複，代表 `is_key` 沒能唯一識別那一列），就整個 rollback，這次新增、修改、修改紀錄**全部不寫入**；全部沒問題才繼續處理新增、寫修改紀錄、commit。新增的重複偵測改用資料庫真正的 `UNIQUE`/`PRIMARY KEY` 約束（try insert、抓 `IntegrityError`），比對照 VBA 自己在記憶體裡湊一份既有 key 清單更直接可靠。
+   - **公差**：`tolerance_segments.version` 被當成**整個尺寸段**的鎖，不論段本身欄位有沒有變，只要段底下任何一格公差值被改，就先 `UPDATE tolerance_segments SET updated_by=?, version=version+1 WHERE id=? AND version=?`；鎖定都成功後，才對 `tolerance_values` 做**沒有舊值比對、直接覆蓋**的 `UPDATE`／`INSERT`（子表不再做 cell 級別衝突偵測，交給父段的 version 鎖把關）。
 
 `console_fields.is_key` 不等於資料庫的 `PRIMARY KEY`：前者是給修改紀錄裡的可讀識別字串用的（例如 `anneal_cus` 把可為 NULL 的 `size_min_mm` 也算進識別字串，但它不在資料庫的複合主鍵裡）。並發控制一定要用資料庫真正的主鍵/唯一鍵，不能拿 `is_key` 湊數。
 
@@ -99,4 +99,15 @@
 ## 9. 公差頁的數值規則（`SteelConsole.Tol_Save`）
 
 - 公差值必須是數字、介於 0–10 mm、最多小數 3 位。
-- 其餘並發控制細節見第 3 節第 3 點。
+- 其餘並發控制細節見第 3 節「公差」小節。
+
+## 10. 通用表格引擎（Phase 3 已實作，`backend/app/services/grid_engine/`）
+
+7 個通用表格（`anneal_cus`／`bar_form`／`coil_form`／`corner_radius`／`mls_defaults`／`packing`／`prop_items`，`anneal_std` 排除）共用同一套後端（`config.py` 讀設定、`logic.py` 驗證與識別字串、`service.py` 讀取/存檔）與同一個前端元件（`DynamicGridView.vue`），已對照正式 `console_fields` 資料（`db/console_config_seed.sql`，87 筆真實欄位設定）逐一測試過。寫新的通用表格頁不需要新程式碼，只要在 `console_grids`/`console_fields` 多設定一列。
+
+幾個容易漏掉的細節：
+
+- **`edit_mode` 是否可編輯，只看這一欄，不要假設跟 `data_type`綁在一起**：7 個表裡 `edit_mode='N'` 絕大部分對應 `data_type='C'`（算出來的唯讀欄），但 `corner_radius` 的 `updated_by`／`updated_at` 是例外——`data_type='T'`、`edit_mode='N'`。前端判斷「這格能不能編輯」一律先看 `edit_mode`（`N`→永遠不能、`NEW`→只有新增列能、`Y`→都能），不要用 `data_type==='C'` 當判斷依據。
+- **`console_fields.is_key` 用來組 `RecordKey`（修改紀錄用的可讀識別字串），存檔時用來定位要 `UPDATE` 哪一列的 `WHERE` 條件也是用它**——但它不一定等於資料庫真正的 `PRIMARY KEY`/`UNIQUE` 約束（見第 3 節說明）。新增時的重複偵測改交給資料庫的真實約束（`IntegrityError`），`is_key` 只用來組識別字串，兩者職責分開。
+- **新增列的「全部空白就跳過」規則**：`is_new=true` 的列，若所有 `edit_mode IN ('Y','NEW')` 且非 `A` 型別的欄位都是空的，直接略過、不當成錯誤——對應 VBA 判斷「這列是不是真的有新資料」的邏輯，避免使用者按了「新增一列」又沒填就儲存時被要求填必填欄位。
+- **`console_grids` 的實際資料列還是沒拿到**（只確認過 `console_fields` 的 87 筆真實資料），`db/console_config_seed.sql` 裡 `table_name` 是從欄位名稱比對反推、`order_by`／`key_format` 是從 `is_key` 與僅有的一筆 `change_log` 樣本（`anneal_cus` 的 `上銀-滑軌|NR12|S55C|16|1`）反推，不是正式資料——上線前務必對照正式 `console_grids` 表核對一次。

@@ -8,12 +8,12 @@
 
 ## 目前狀態
 
-**Phase 1（認證）+ Phase 2（唯讀頁面）已完成並驗證**：
-- repo 骨架、CI、本機 docker-compose MySQL、`db/dev_seed.sql`（本機開發用的假資料）
-- 後端 FastAPI：認證（登入／refresh／登出，httpOnly cookie、CSRF 標頭檢查、Argon2 密碼雜湊、JWT）；`GET /api/dashboard`、`GET /api/overview`、`GET /api/change-log` 三個唯讀端點
-- 前端 Vue 3 + Vite + Element Plus：登入頁、共用版面（`AppLayout.vue`，含導覽列）、主控台（真實統計卡片＋最近修改）、總覽（搜尋＋分頁）、修改紀錄（依資料表篩選＋分頁）
+**Phase 1（認證）+ Phase 2（唯讀頁面）+ Phase 3（通用表格引擎）已完成並驗證**：
+- repo 骨架、CI、本機 docker-compose MySQL、`db/dev_seed.sql`／`db/console_config_seed.sql`（本機開發用的假資料／真實 console_fields 設定）
+- 後端 FastAPI：認證（登入／refresh／登出，httpOnly cookie、CSRF 標頭檢查、Argon2 密碼雜湊、JWT）；`GET /api/dashboard`、`GET /api/overview`、`GET /api/change-log`；`/api/grids` 系列（通用表格引擎：schema／讀取／批次存檔，含完整驗證規則與樂觀並發控制，見 `db/business-rules.md` 第 10 節）
+- 前端 Vue 3 + Vite + Element Plus：登入頁、共用版面（`AppLayout.vue`）、主控台、總覽、修改紀錄、通用表格清單頁 + 一個共用的 `DynamicGridView.vue`（同一元件撐起全部 7 個通用表格頁面）
 
-全部端點都用真實 HTTP 呼叫（含透過 Vite dev proxy 的完整路徑）驗證過，不只是看程式邏輯；pytest／vitest／ruff／mypy／eslint／vue-tsc／build 全部通過。後續（鋼種清單、公差清單、通用表格引擎、併爐分組、退火規範報表、使用者管理頁）按方案的分階段計畫陸續加上。
+全部端點都用真實 HTTP 呼叫（含透過 Vite dev proxy 的完整路徑：登入→存檔→驗證錯誤→衝突偵測→重新讀取）驗證過，不只是看程式邏輯；pytest（26 個）／vitest／ruff／mypy／eslint／vue-tsc／build 全部通過。後續（鋼種清單、公差清單、併爐分組、退火規範報表、使用者管理頁）按方案的分階段計畫陸續加上。
 
 ## 專案結構
 

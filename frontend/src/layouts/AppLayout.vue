@@ -44,6 +44,10 @@ async function onLogout(): Promise<void> {
             to="/change-log"
             active-class="is-active"
           >修改紀錄</router-link>
+          <router-link
+            to="/grids"
+            active-class="is-active"
+          >通用表格</router-link>
         </nav>
       </div>
       <div class="app-header-user">

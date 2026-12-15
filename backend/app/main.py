@@ -6,6 +6,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from app.api.routes import auth as auth_routes
 from app.api.routes import change_log as change_log_routes
 from app.api.routes import dashboard as dashboard_routes
+from app.api.routes import grids as grids_routes
 from app.api.routes import health as health_routes
 from app.api.routes import overview as overview_routes
 
@@ -39,6 +40,7 @@ def create_app() -> FastAPI:
     app.include_router(dashboard_routes.router)
     app.include_router(overview_routes.router)
     app.include_router(change_log_routes.router)
+    app.include_router(grids_routes.router)
     return app
 
 

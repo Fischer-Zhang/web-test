@@ -22,6 +22,12 @@ const router = createRouter({
           name: "change-log",
           component: () => import("@/pages/ChangeLogView.vue"),
         },
+        { path: "grids", name: "grids-index", component: () => import("@/pages/GridsIndexView.vue") },
+        {
+          path: "grids/:code",
+          name: "grid-detail",
+          component: () => import("@/pages/DynamicGridView.vue"),
+        },
       ],
     },
   ],

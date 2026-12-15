@@ -12,10 +12,10 @@ INSERT INTO steel_grades (standard, category, name, short_name, status, created_
   ('美國 (AISI/SAE)', '碳鋼-低碳鋼', 'TEST-1010', '1010', '使用中', 'dev_seed', 'dev_seed'),
   ('日本 (JIS)', '合金鋼-調質鋼', 'TEST-SCM415', 'SCM415', '停用', 'dev_seed', 'dev_seed');
 
-INSERT INTO steel_annealing (grade_id, hold_temp, heat_rate, cool_rate, cool_to_temp, hrb_min, hrb_max)
-SELECT id, 720, 100, 10, 600, 60, 75 FROM steel_grades WHERE name = 'TEST-1008';
-INSERT INTO steel_annealing (grade_id, hold_temp, heat_rate, cool_rate, cool_to_temp, hrb_min, hrb_max)
-SELECT id, 727, 100, 10, 600, 62, 78 FROM steel_grades WHERE name = 'TEST-1010';
+INSERT INTO steel_annealing (grade_id, hold_temp, hold_hours, heat_rate, cool_rate, cool_to_temp, hrb_min, hrb_max)
+SELECT id, 720, 6, 100, 10, 600, 60, 75 FROM steel_grades WHERE name = 'TEST-1008';
+INSERT INTO steel_annealing (grade_id, hold_temp, hold_hours, heat_rate, cool_rate, cool_to_temp, hrb_min, hrb_max)
+SELECT id, 727, 8, 100, 10, 600, 62, 78 FROM steel_grades WHERE name = 'TEST-1010';
 
 INSERT INTO steel_compositions (grade_id, element, raw_text)
 SELECT id, 'C', '0.06-0.08' FROM steel_grades WHERE name = 'TEST-1008';

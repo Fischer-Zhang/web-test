@@ -33,6 +33,11 @@ const router = createRouter({
           component: () => import("@/pages/SteelGradeEditView.vue"),
         },
         {
+          path: "tolerances",
+          name: "tolerances",
+          component: () => import("@/pages/ToleranceView.vue"),
+        },
+        {
           path: "change-log",
           name: "change-log",
           component: () => import("@/pages/ChangeLogView.vue"),

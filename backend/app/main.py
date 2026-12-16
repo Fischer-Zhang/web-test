@@ -11,6 +11,7 @@ from app.api.routes import health as health_routes
 from app.api.routes import lookups as lookups_routes
 from app.api.routes import overview as overview_routes
 from app.api.routes import steel_grades as steel_grades_routes
+from app.api.routes import tolerances as tolerances_routes
 
 MUTATING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 CSRF_HEADER = "x-requested-with"
@@ -45,6 +46,7 @@ def create_app() -> FastAPI:
     app.include_router(grids_routes.router)
     app.include_router(steel_grades_routes.router)
     app.include_router(lookups_routes.router)
+    app.include_router(tolerances_routes.router)
     return app
 
 

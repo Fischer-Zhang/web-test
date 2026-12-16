@@ -182,3 +182,44 @@ export interface SteelGradeErrorDetail {
   errors?: string[];
   message?: string;
 }
+
+export interface ToleranceValuePayload {
+  process_state: string;
+  tol_minus: number;
+  tol_plus: number;
+}
+
+export interface ToleranceSegmentListItem {
+  id: number;
+  code: string;
+  shape: string;
+  shape_param: string;
+  size_gt: number;
+  size_le: number;
+  version: number;
+  updated_by: string;
+  updated_at: string;
+  values: ToleranceValuePayload[];
+}
+
+export interface ToleranceSegmentSavePayload {
+  id: number | null;
+  version: number | null;
+  code: string;
+  shape: string;
+  shape_param: string;
+  size_gt: number;
+  size_le: number;
+  values: ToleranceValuePayload[];
+}
+
+export interface ToleranceSaveResult {
+  inserted: number;
+  updated: number;
+}
+
+export interface ToleranceErrorDetail {
+  errors?: string[];
+  conflicts?: string[];
+  duplicates?: string[];
+}

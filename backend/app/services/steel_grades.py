@@ -20,7 +20,7 @@ from decimal import Decimal
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, attributes
 from sqlalchemy.orm.exc import StaleDataError
 
 from app.models.legacy import SteelAnnealing, SteelComposition, SteelGrade
@@ -284,6 +284,14 @@ def update_steel_grade(
     grade.status = new_status
     grade.compositions = [_new_composition(c) for c in payload.compositions]
     grade.updated_by = acting_user
+    # Force steel_grades into this flush even when every one of the
+    # reassignments above happens to be a no-op (e.g. only compositions or
+    # annealing changed, and acting_user already matches updated_by) --
+    # otherwise SQLAlchemy's history tracking optimises away the UPDATE
+    # entirely, and version_id_col's increment along with it, even though
+    # a child table genuinely changed. Confirmed by reproducing the
+    # equivalent miss in app/services/tolerances.py before adding this.
+    attributes.flag_modified(grade, "updated_by")
 
     try:
         db.flush()

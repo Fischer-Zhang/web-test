@@ -162,6 +162,46 @@ def test_update_with_no_actual_changes_is_a_noop(editor_client, legacy_db):
     assert notes == ["新增鋼種"]  # no extra "修改" entry for a no-op save
 
 
+def test_composition_only_change_still_bumps_version(editor_client, legacy_db):
+    """Regression test: a save that changes ONLY the nested composition (no
+    basic field, no status, no annealing change) must still bump
+    steel_grades.version, since the lock is meant to cover the whole
+    aggregate (db/business-rules.md §12). This specifically exercises the
+    case where `grade.updated_by = acting_user` is a no-op (editor_client
+    always logs in as the same fixed display name, matching what
+    create_steel_grade already stamped) -- SQLAlchemy's history tracking
+    optimises away a same-value assignment, which previously meant NOTHING
+    on steel_grades' own row was flushed and the version silently stayed
+    at 1 even though steel_compositions genuinely changed. Caught and fixed
+    while building the equivalent tolerances.py batch save; see
+    app/services/steel_grades.py's attributes.flag_modified() call.
+    """
+    _, cleanup = legacy_db
+    name = _unique_name()
+    _register_cleanup(cleanup, name)
+
+    create_resp = editor_client.post("/api/steel-grades", json=_base_payload(name), headers=CSRF_HEADERS)
+    grade_id = create_resp.json()["id"]
+
+    comp_only_payload = _base_payload(name)
+    comp_only_payload["version"] = 1
+    comp_only_payload["compositions"][0]["max_pct"] = 0.5
+    comp_only_payload["compositions"][0]["raw_text"] = "0.06-0.5"
+    resp = editor_client.put(f"/api/steel-grades/{grade_id}", json=comp_only_payload, headers=CSRF_HEADERS)
+    assert resp.status_code == 200
+    assert resp.json()["version"] == 2  # must have bumped, not silently stayed at 1
+
+    detail = editor_client.get(f"/api/steel-grades/{grade_id}").json()
+    assert detail["compositions"][0]["max_pct"] == 0.5
+
+    # Replaying the now-stale version (1) must conflict, proving the lock
+    # genuinely covers composition-only edits too.
+    conflict_resp = editor_client.put(
+        f"/api/steel-grades/{grade_id}", json=comp_only_payload, headers=CSRF_HEADERS
+    )
+    assert conflict_resp.status_code == 409
+
+
 def test_duplicate_name_on_create_is_a_clean_conflict(editor_client, legacy_db):
     _, cleanup = legacy_db
     name = _unique_name()

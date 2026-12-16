@@ -16,6 +16,10 @@ ELEMENT_VALUES = [
     "C", "Si", "Mn", "P", "S", "Cr", "Mo", "Ni", "V",
     "B", "Pb", "Cu", "W", "Nb", "Ti", "Al", "Co", "N",
 ]  # fmt: skip
+# Not from LoadLists -- a fixed, small set tied to the tolerance page's own
+# business logic (db/business-rules.md §9/§13), in the same order
+# v_param_overview's FIELD() sorts them.
+PROCESS_STATE_VALUES = ["冷抽中間品", "輕冷抽中間品", "冷抽最終品"]
 
 
 class LookupNotFoundError(Exception):
@@ -44,4 +48,6 @@ def list_lookup(db: Session, name: str) -> list[str]:
         return STATUS_VALUES
     if name == "elements":
         return ELEMENT_VALUES
+    if name == "process-states":
+        return PROCESS_STATE_VALUES
     raise LookupNotFoundError(name)

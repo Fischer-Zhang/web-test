@@ -9,9 +9,9 @@ ever points at Base, so nothing in this file is ever touched by
 keeps writing to these same tables in parallel with this app.
 
 Only add a model here once its real column list has been confirmed against
-the database, not from guesswork. More tables (tolerance_*, console_*, the
-generic preset_*/corner_radius/prop_items grids) land here in later phases
-(see the plan's Phase 5-6).
+the database, not from guesswork. More tables (console_*, the generic
+preset_*/corner_radius/prop_items grids) land here in a later phase (see
+the plan's Phase 6).
 """
 
 from __future__ import annotations
@@ -117,6 +117,55 @@ class SteelAnnealing(LegacyBase):
     )
 
     grade: Mapped[SteelGrade] = relationship(back_populates="annealing")
+
+
+class ToleranceSegment(LegacyBase):
+    """公差尺寸段 (db/business-rules.md §3「公差」小節、§9)。
+
+    `version` is this table's own lock, same version_id_col mechanism as
+    SteelGrade -- but here it protects a *batch* of segments edited in one
+    save (see app/services/tolerances.py), not a single aggregate: any one
+    segment's version mismatch rolls back the whole batch, matching the
+    "段級鎖 + 全批次 all-or-nothing" rule.
+    """
+
+    __tablename__ = "tolerance_segments"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    code: Mapped[str] = mapped_column(String(16))
+    shape: Mapped[str] = mapped_column(String(16))
+    shape_param: Mapped[str] = mapped_column(String(16))
+    size_gt: Mapped[Decimal] = mapped_column(DECIMAL(7, 2))
+    size_le: Mapped[Decimal] = mapped_column(DECIMAL(7, 2))
+    created_by: Mapped[str] = mapped_column(String(32), default="")
+    updated_by: Mapped[str] = mapped_column(String(32), default="")
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
+    version: Mapped[int] = mapped_column(default=1)
+
+    __mapper_args__ = {"version_id_col": version}
+
+    values: Mapped[list[ToleranceValue]] = relationship(
+        back_populates="segment",
+        cascade="all, delete-orphan",
+        order_by="ToleranceValue.process_state",
+    )
+
+
+class ToleranceValue(LegacyBase):
+    """各製程狀態（冷抽中間品／輕冷抽中間品／冷抽最終品）的公差值，複合主鍵
+    (segment_id, process_state)，無獨立 id，也沒有自己的 version -- 衝突偵測
+    完全交給父段 ToleranceSegment.version 把關（見 §3）。
+    """
+
+    __tablename__ = "tolerance_values"
+
+    segment_id: Mapped[int] = mapped_column(ForeignKey("tolerance_segments.id"), primary_key=True)
+    process_state: Mapped[str] = mapped_column(String(16), primary_key=True)
+    tol_minus: Mapped[Decimal] = mapped_column(DECIMAL(6, 3))
+    tol_plus: Mapped[Decimal] = mapped_column(DECIMAL(6, 3))
+
+    segment: Mapped[ToleranceSegment] = relationship(back_populates="values")
 
 
 class ChangeLog(LegacyBase):

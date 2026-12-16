@@ -11,6 +11,7 @@ const NAV_ITEMS = [
   { to: "/", label: "主控台", exact: true },
   { to: "/overview", label: "總覽", exact: false },
   { to: "/steel-grades", label: "鋼種清單", exact: false },
+  { to: "/tolerances", label: "公差清單", exact: false },
   { to: "/change-log", label: "修改紀錄", exact: false },
   { to: "/grids", label: "通用表格", exact: false },
 ];

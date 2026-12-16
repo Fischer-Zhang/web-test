@@ -1,0 +1,258 @@
+"""Tolerance list -- a bespoke (not grid-engine-driven) batch-edit form
+covering tolerance_segments + its nested tolerance_values, port of VBA
+SteelConsole.Tol_Save (db/business-rules.md §9).
+
+Concurrency (db/business-rules.md §3 "公差" -- mode 2, distinct from
+steel_grades' mode 1 even though both use SQLAlchemy's version_id_col):
+tolerance_segments.version locks the *whole segment* (its own columns and
+every value row under it), and a save can touch many segments at once, so
+the whole batch must be all-or-nothing -- one stale segment rolls back
+every other segment's change too, not just its own. This is done with an
+explicit pre-check (compare the client's believed version against the
+freshly-loaded one for every touched segment, collect ALL mismatches
+before mutating anything) rather than relying on the StaleDataError
+SQLAlchemy's version_id_col raises on an actual UPDATE-time mismatch --
+that exception is still caught as a narrow-race-window safety net, but
+pre-checking is what lets the error response list every conflicting
+segment, not just whichever one SQLAlchemy's flush happened to hit first.
+"""
+
+from __future__ import annotations
+
+from decimal import Decimal
+
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, attributes
+from sqlalchemy.orm.exc import StaleDataError
+
+from app.models.legacy import ToleranceSegment, ToleranceValue
+from app.schemas.tolerance import ToleranceSegmentSaveItem, ToleranceValuePayload
+from app.services.change_log import write_log
+from app.services.lookups import PROCESS_STATE_VALUES
+
+_TOL_MIN = Decimal("0")
+_TOL_MAX = Decimal("10")
+
+
+class ToleranceValidationError(Exception):
+    def __init__(self, errors: list[str]) -> None:
+        super().__init__("; ".join(errors))
+        self.errors = errors
+
+
+class ToleranceConflictError(Exception):
+    def __init__(self, conflicts: list[str], duplicates: list[str]) -> None:
+        super().__init__("; ".join(conflicts + duplicates))
+        self.conflicts = conflicts
+        self.duplicates = duplicates
+
+
+def _dec(value: float) -> Decimal:
+    return Decimal(str(value))
+
+
+def _num_equal(a: object, b: object) -> bool:
+    return Decimal(str(a)) == Decimal(str(b))
+
+
+def list_tolerance_segments(db: Session) -> list[ToleranceSegment]:
+    stmt = select(ToleranceSegment).order_by(
+        ToleranceSegment.shape, ToleranceSegment.shape_param, ToleranceSegment.size_gt
+    )
+    return list(db.scalars(stmt).all())
+
+
+def _validate_values(values: list[ToleranceValuePayload], who: str) -> list[str]:
+    errors: list[str] = []
+    if not values:
+        errors.append(f"‧{who}：至少要填一個製程狀態的公差值")
+    seen: set[str] = set()
+    for v in values:
+        if v.process_state not in PROCESS_STATE_VALUES:
+            errors.append(f"‧{who}：製程狀態「{v.process_state}」不是有效值")
+        if v.process_state in seen:
+            errors.append(f"‧{who}：製程狀態「{v.process_state}」重複")
+        seen.add(v.process_state)
+        for label, raw in (("公差(-)", v.tol_minus), ("公差(+)", v.tol_plus)):
+            d = _dec(raw)
+            if not (_TOL_MIN <= d <= _TOL_MAX):
+                errors.append(f"‧{who}：{label} 必須介於 0–10")
+            elif d != d.quantize(Decimal("0.001")):
+                errors.append(f"‧{who}：{label} 最多只能有 3 位小數")
+    return errors
+
+
+def validate_segment(item: ToleranceSegmentSaveItem, who: str) -> list[str]:
+    errors: list[str] = []
+    if not item.code.strip():
+        errors.append(f"‧{who}：代碼 不可空白")
+    if not item.shape.strip():
+        errors.append(f"‧{who}：形狀 不可空白")
+    if not item.shape_param.strip():
+        errors.append(f"‧{who}：參數 不可空白")
+    if item.size_gt >= item.size_le:
+        errors.append(f"‧{who}：尺寸下界 必須小於 尺寸上界")
+    errors.extend(_validate_values(item.values, who))
+    return errors
+
+
+def _values_changed(old: list[ToleranceValue], new: list[ToleranceValuePayload]) -> bool:
+    old_by_state = {v.process_state: v for v in old}
+    new_by_state = {v.process_state: v for v in new}
+    if old_by_state.keys() != new_by_state.keys():
+        return True
+    return any(
+        not _num_equal(old_by_state[state].tol_minus, new_by_state[state].tol_minus)
+        or not _num_equal(old_by_state[state].tol_plus, new_by_state[state].tol_plus)
+        for state in old_by_state
+    )
+
+
+def _diff_and_apply(segment: ToleranceSegment, item: ToleranceSegmentSaveItem) -> list[str]:
+    notes: list[str] = []
+    if segment.code != item.code:
+        notes.append(f"代碼 原值 {segment.code}->{item.code}")
+        segment.code = item.code
+    if segment.shape != item.shape:
+        notes.append(f"形狀 原值 {segment.shape}->{item.shape}")
+        segment.shape = item.shape
+    if segment.shape_param != item.shape_param:
+        notes.append(f"參數 原值 {segment.shape_param}->{item.shape_param}")
+        segment.shape_param = item.shape_param
+    if not _num_equal(segment.size_gt, item.size_gt):
+        notes.append(f"尺寸下界 原值 {segment.size_gt}->{item.size_gt}")
+        segment.size_gt = _dec(item.size_gt)
+    if not _num_equal(segment.size_le, item.size_le):
+        notes.append(f"尺寸上界 原值 {segment.size_le}->{item.size_le}")
+        segment.size_le = _dec(item.size_le)
+
+    if _values_changed(segment.values, item.values):
+        old_by_state = {v.process_state: v for v in segment.values}
+        new_by_state = {v.process_state: v for v in item.values}
+        for state in sorted(old_by_state.keys() - new_by_state.keys()):
+            notes.append(f"{state} 移除公差值")
+        for state in sorted(new_by_state.keys() - old_by_state.keys()):
+            v = new_by_state[state]
+            notes.append(f"{state} 新增公差 -{v.tol_minus}/+{v.tol_plus}")
+        for state in sorted(old_by_state.keys() & new_by_state.keys()):
+            old_v, new_v = old_by_state[state], new_by_state[state]
+            minus_changed = not _num_equal(old_v.tol_minus, new_v.tol_minus)
+            plus_changed = not _num_equal(old_v.tol_plus, new_v.tol_plus)
+            if minus_changed or plus_changed:
+                old_text = f"-{old_v.tol_minus}/+{old_v.tol_plus}"
+                new_text = f"-{new_v.tol_minus}/+{new_v.tol_plus}"
+                notes.append(f"{state} 原值 {old_text} -> {new_text}")
+        segment.values = [
+            ToleranceValue(
+                process_state=v.process_state, tol_minus=_dec(v.tol_minus), tol_plus=_dec(v.tol_plus)
+            )
+            for v in item.values
+        ]
+    return notes
+
+
+def save_tolerances(
+    db: Session, segments: list[ToleranceSegmentSaveItem], *, acting_user: str
+) -> dict[str, int]:
+    errors: list[str] = []
+    conflicts: list[str] = []
+    to_insert: list[ToleranceSegmentSaveItem] = []
+    to_update: list[tuple[ToleranceSegment, ToleranceSegmentSaveItem]] = []
+
+    for idx, item in enumerate(segments):
+        who = f"第 {idx + 1} 段" + ("（新增）" if item.id is None else "")
+        item_errors = validate_segment(item, who)
+        if item_errors:
+            errors.extend(item_errors)
+            continue
+
+        if item.id is None:
+            to_insert.append(item)
+            continue
+
+        segment = db.get(ToleranceSegment, item.id)
+        if segment is None:
+            errors.append(f"‧{who}：找不到這筆公差段（可能已被刪除），請重新整理後再試")
+            continue
+        if item.version != segment.version:
+            conflicts.append(segment.code)
+            continue
+
+        changed = (
+            segment.code != item.code
+            or segment.shape != item.shape
+            or segment.shape_param != item.shape_param
+            or not _num_equal(segment.size_gt, item.size_gt)
+            or not _num_equal(segment.size_le, item.size_le)
+            or _values_changed(segment.values, item.values)
+        )
+        if changed:
+            to_update.append((segment, item))
+
+    if errors:
+        raise ToleranceValidationError(errors)
+    if conflicts:
+        raise ToleranceConflictError(conflicts, [])
+    if not to_insert and not to_update:
+        return {"inserted": 0, "updated": 0}
+
+    log_rows: list[tuple[str, str, str]] = []
+
+    for segment, item in to_update:
+        notes = _diff_and_apply(segment, item)
+        if notes:
+            segment.updated_by = acting_user
+            # Force this row into the flush even when acting_user happens to
+            # equal what updated_by already was (e.g. the same editor saving
+            # twice in a row): a plain attribute assignment to an unchanged
+            # value is otherwise optimised away by SQLAlchemy's history
+            # tracking, which would silently skip the UPDATE -- and with it,
+            # version_id_col's increment -- even though tolerance_values
+            # genuinely changed. Confirmed by reproducing this exact miss
+            # (query log showed only the tolerance_values UPDATE, no
+            # tolerance_segments UPDATE at all) before adding this line.
+            attributes.flag_modified(segment, "updated_by")
+            for note in notes:
+                log_rows.append(("修改", segment.code, note))
+
+    for item in to_insert:
+        segment = ToleranceSegment(
+            code=item.code,
+            shape=item.shape,
+            shape_param=item.shape_param,
+            size_gt=_dec(item.size_gt),
+            size_le=_dec(item.size_le),
+            created_by=acting_user,
+            updated_by=acting_user,
+        )
+        segment.values = [
+            ToleranceValue(
+                process_state=v.process_state, tol_minus=_dec(v.tol_minus), tol_plus=_dec(v.tol_plus)
+            )
+            for v in item.values
+        ]
+        db.add(segment)
+        log_rows.append(("新增", item.code, "新增公差段"))
+
+    try:
+        db.flush()
+    except StaleDataError:
+        db.rollback()
+        raise ToleranceConflictError(["(有公差段在存檔當下被其他人修改，整批未儲存)"], []) from None
+    except IntegrityError:
+        db.rollback()
+        raise ToleranceConflictError([], ["(代碼或形狀/參數/尺寸範圍與既有資料重複)"]) from None
+
+    for action, code, note in log_rows:
+        write_log(
+            db,
+            action_type=action,
+            table_name="tolerance_segments",
+            record_key=code,
+            changed_by=acting_user,
+            change_note=note,
+        )
+
+    db.commit()
+    return {"inserted": len(to_insert), "updated": len(to_update)}

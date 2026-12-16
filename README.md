@@ -8,12 +8,12 @@
 
 ## 目前狀態
 
-**Phase 1（認證）+ Phase 2（唯讀頁面）+ Phase 3（通用表格引擎）已完成並驗證**：
+**Phase 1（認證）+ Phase 2（唯讀頁面）+ Phase 3（通用表格引擎）+ Phase 4（鋼種清單／編輯）已完成並驗證**：
 - repo 骨架、CI、本機 docker-compose MySQL、`db/dev_seed.sql`／`db/console_config_seed.sql`（本機開發用的假資料／真實 console_fields 設定）
-- 後端 FastAPI：認證（登入／refresh／登出，httpOnly cookie、CSRF 標頭檢查、Argon2 密碼雜湊、JWT）；`GET /api/dashboard`、`GET /api/overview`、`GET /api/change-log`；`/api/grids` 系列（通用表格引擎：schema／讀取／批次存檔，含完整驗證規則與樂觀並發控制，見 `db/business-rules.md` 第 10 節）
-- 前端 Vue 3 + Vite + Element Plus：登入頁、共用版面（`AppLayout.vue`）、主控台、總覽、修改紀錄、通用表格清單頁 + 一個共用的 `DynamicGridView.vue`（同一元件撐起全部 7 個通用表格頁面）
+- 後端 FastAPI：認證（登入／refresh／登出，httpOnly cookie、CSRF 標頭檢查、Argon2 密碼雜湊、JWT）；`GET /api/dashboard`、`GET /api/overview`、`GET /api/change-log`；`/api/grids` 系列（通用表格引擎：schema／讀取／批次存檔，含完整驗證規則與樂觀並發控制，見 `db/business-rules.md` 第 10 節）；`/api/steel-grades` 系列（鋼種清單／新增／編輯，含化學成分、退火條件巢狀表單，SQLAlchemy 原生 `version_id_col` 樂觀鎖，見第 12 節）；`/api/lookups/{name}`（國籍規格／類別／退火型式等下拉清單，見第 2 節）
+- 前端 Vue 3 + Vite + Element Plus：登入頁、共用版面（`AppLayout.vue`）、主控台、總覽、修改紀錄、通用表格清單頁 + 一個共用的 `DynamicGridView.vue`（同一元件撐起全部 7 個通用表格頁面）、鋼種清單／編輯頁
 
-全部端點都用真實 HTTP 呼叫（含透過 Vite dev proxy 的完整路徑：登入→存檔→驗證錯誤→衝突偵測→重新讀取）驗證過，不只是看程式邏輯；pytest（26 個）／vitest／ruff／mypy／eslint／vue-tsc／build 全部通過。後續（鋼種清單、公差清單、併爐分組、退火規範報表、使用者管理頁）按方案的分階段計畫陸續加上。
+全部端點都用真實 HTTP 呼叫（含透過 Vite dev proxy 的完整路徑：登入→存檔→驗證錯誤→衝突偵測→重新讀取）驗證過，鋼種編輯頁另外用 Playwright 跑過一次完整瀏覽器操作（新增→填寫化學成分與退火條件→存檔→確認資料庫自動算出的欄位正確顯示），不只是看程式邏輯；pytest（40 個）／vitest／ruff／mypy／eslint／vue-tsc／build 全部通過。後續（公差清單、併爐分組、退火規範報表、使用者管理頁）按方案的分階段計畫陸續加上。
 
 ## 專案結構
 

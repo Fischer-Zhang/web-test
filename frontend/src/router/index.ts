@@ -18,6 +18,21 @@ const router = createRouter({
         { path: "", name: "dashboard", component: () => import("@/pages/DashboardView.vue") },
         { path: "overview", name: "overview", component: () => import("@/pages/OverviewView.vue") },
         {
+          path: "steel-grades",
+          name: "steel-grades",
+          component: () => import("@/pages/SteelGradesListView.vue"),
+        },
+        {
+          path: "steel-grades/new",
+          name: "steel-grade-new",
+          component: () => import("@/pages/SteelGradeEditView.vue"),
+        },
+        {
+          path: "steel-grades/:id",
+          name: "steel-grade-edit",
+          component: () => import("@/pages/SteelGradeEditView.vue"),
+        },
+        {
           path: "change-log",
           name: "change-log",
           component: () => import("@/pages/ChangeLogView.vue"),

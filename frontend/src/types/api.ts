@@ -106,3 +106,79 @@ export interface GridErrorDetail {
   conflicts?: string[];
   duplicates?: string[];
 }
+
+export interface CompositionPayload {
+  element: string;
+  min_pct: number | null;
+  max_pct: number | null;
+  raw_text: string | null;
+}
+
+export interface AnnealingPayload {
+  ac1_temp: number | null;
+  anneal_type: string | null;
+  hold_temp: number;
+  hold_hours: number | null;
+  heat_rate: number;
+  cool_rate: number;
+  cool_to_temp: number;
+  hrb_min: number | null;
+  hrb_max: number | null;
+}
+
+export interface AnnealingDetail extends AnnealingPayload {
+  // STORED GENERATED in the database -- read-only, never sent back on save.
+  heat_hours: number | null;
+  cool_hours: number | null;
+  hrb_center: number | null;
+}
+
+export interface SteelGradeListItem {
+  id: number;
+  code: string | null;
+  standard: string;
+  category: string;
+  subcategory: string | null;
+  name: string;
+  short_name: string | null;
+  status: string;
+  updated_by: string;
+  updated_at: string;
+}
+
+export interface SteelGradeDetail extends SteelGradeListItem {
+  other_elements: string | null;
+  characteristics: string | null;
+  remarks: string | null;
+  created_by: string;
+  created_at: string;
+  version: number;
+  compositions: CompositionPayload[];
+  annealing: AnnealingDetail | null;
+}
+
+export interface SteelGradeSaveRequest {
+  code: string | null;
+  standard: string;
+  category: string;
+  subcategory: string | null;
+  name: string;
+  short_name: string | null;
+  other_elements: string | null;
+  characteristics: string | null;
+  remarks: string | null;
+  status: string;
+  version: number | null;
+  compositions: CompositionPayload[];
+  annealing: AnnealingPayload | null;
+}
+
+export interface SteelGradeSaveResult {
+  id: number;
+  version: number;
+}
+
+export interface SteelGradeErrorDetail {
+  errors?: string[];
+  message?: string;
+}

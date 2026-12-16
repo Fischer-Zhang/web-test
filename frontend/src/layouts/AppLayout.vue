@@ -41,6 +41,10 @@ async function onLogout(): Promise<void> {
             active-class="is-active"
           >總覽</router-link>
           <router-link
+            to="/steel-grades"
+            active-class="is-active"
+          >鋼種清單</router-link>
+          <router-link
             to="/change-log"
             active-class="is-active"
           >修改紀錄</router-link>

@@ -143,3 +143,12 @@ FLUSH PRIVILEGES;
 ```
 
 之後鋼種清單／編輯（Phase 4）跟使用者管理頁（Phase 7）如果要新增寫入其他表，記得回來這裡補權限。
+
+## 12. 鋼種清單／編輯（Phase 4 已實作，`backend/app/services/steel_grades.py`）
+
+專屬表單（非通用表格引擎），涵蓋 `steel_grades` + 巢狀的 `steel_compositions`／`steel_annealing`，第 8 節的跨欄驗證規則已實作在 `validate_payload()`。
+
+- **並發鎖用 SQLAlchemy 原生的 `version_id_col`**，不是像通用表格那樣手刻 `UPDATE...WHERE version=?` 的 SQL 字串——`SteelGrade.__mapper_args__ = {"version_id_col": version}`，ORM 自己會在每次 UPDATE 加上版本比對、版本不符時丟 `StaleDataError`，`update_steel_grade()` 接住它轉成跟其他模式一致的 409。這個鎖刻意設計成**涵蓋整個巢狀聚合**（化學成分、退火條件的異動也算），不只是 `steel_grades` 自己的欄位——作法是只要聚合裡任何一處真的變了，就一定會去動 `grade.updated_by`，逼 SQLAlchemy 把這次存檔當成「這個物件髒了」，連帶觸發版本遞增；如果全部都沒變，直接把存檔當成 no-op（不寫 log、不動版本），呼應通用表格「沒有變更的列不用送」的精神。
+- **`heat_hours`/`cool_hours`/`hrb_center` 用 SQLAlchemy 的 `Computed()` 映射**，不是普通欄位——這樣 ORM 組 INSERT/UPDATE 時會自動排除這三欄（已實測確認編譯出的 SQL 完全不含它們），不用像通用表格那樣手動維護排除清單。`Computed()` 建構子裡的運算式字串只有 cosmetic 作用（這個表不受 Alembic/`create_all` 管理，從來不會真的拿去產生 DDL），但仍然填了跟 `db/schema_reference.sql` 一致的最佳猜測公式，供人閱讀對照。
+- **化學成分的「沒改過的元素保留原始文字寫法」規則，職責在前端**：後端收到的 `raw_text` 是什麼就存什麼，不會自己重新算；前端 `SteelGradeEditView.vue` 用一個 `touched` flag 追蹤「這列的上下限有沒有被使用者改過」，沒改過的列原封不動把載入時的 `raw_text` 送回去，改過的才用 `下限-上限`／`≤上限`／`≥下限` 三種格式重新產生。
+- **`GET /api/lookups/{name}`**（`app/services/lookups.py`）是這個 phase 附帶補上的——第 2 節原本就說「國籍規格／類別／退火型式」三個下拉是即時 `DISTINCT` 查詢，鋼種編輯表單是第一個真的要用到它們的地方，所以一併做掉，不算是範圍外的擴充。

@@ -2,11 +2,31 @@
 
 目的：在同一台正式主機上另外跑一份網頁 demo，給同事/主管用瀏覽器看，資料是正式資料的去識別化快照，跟正式的 `param_store`、正式的登入帳號完全分開——demo 上做任何操作都不會碰到正式資料。
 
-前提：已經照 `deploy/nssm-setup.md` 把正式環境（`param_store` + `webapp_svc` + `webapp-backend` 服務 + Caddy）架好。這份文件只處理「多一份 demo」要額外做的事，前面的步驟不重做。
+前提：**不需要**先把正式環境（`webapp_svc` 帳號、正式 `.env`、正式的 `webapp-backend` 服務、正式的 Caddy 443 站台）整個架好——demo 跟正式環境除了共用「這台主機」「這份 repo 的程式碼」「這台主機上的 MySQL server」之外，其餘全部獨立，可以先只做 demo，正式環境晚點再說。真正需要先做的只有三件事（跟 `deploy/nssm-setup.md` 的第 1–2 步一樣）：
+
+1. 這台主機裝好 Git、Python 3.11+、Node.js、[NSSM](https://nssm.cc/download)、[Caddy](https://caddyserver.com/download)。
+2. `git clone <repo-url> C:\apps\web-test`（如果還沒 clone 過）。
+3. 這台主機上本來就在跑的 MySQL server 要連得到、有一個能讀 `param_store` 並建資料庫/帳號的帳號（例如 root）——這本來就存在，Excel 現在也是連這個。
+
+以下步驟全部只處理 demo 要額外做的事，不會動到（也不需要）正式環境的任何一塊。
 
 ---
 
-## 1. 建立 demo schema + 去識別化資料 + demo 專用 DB 帳號
+## 1. 後端 venv + 前端 build（第一次做一次）
+
+```powershell
+cd C:\apps\web-test\backend
+python -m venv .venv
+.\.venv\Scripts\pip.exe install -r requirements.txt
+
+cd ..\frontend
+npm ci
+npm run build
+```
+
+這兩個是正式環境之後也會共用的東西（demo 跟正式環境本來就是同一份 repo、同一份 `frontend\dist`），先做起來，之後架正式環境時這步就不用重做。
+
+## 2. 建立 demo schema + 去識別化資料 + demo 專用 DB 帳號
 
 在主機上，用有權限讀 `param_store` 並建立資料庫/帳號的帳號（例如 root）執行：
 
@@ -24,12 +44,13 @@ mysql -u root -p < db\demo_setup.sql
 
 執行完，腳本最後會印出三個表的列數，跟正式庫核對一下筆數有沒有對上（客戶名稱換了，但筆數應該完全一致）。
 
-## 2. 第二份後端設定（指向 demo schema）
+## 3. 後端設定檔（指向 demo schema）
 
-在主機上複製一份 `.env`（**不要**覆蓋正式用的那份）：
+在主機上複製一份範本（這裡還沒有正式的 `backend\.env`，所以直接從 `.env.example` 複製，不是從 `.env`）：
 
 ```powershell
-Copy-Item backend\.env backend\.env.demo
+cd C:\apps\web-test\backend
+Copy-Item .env.example .env.demo
 ```
 
 編輯 `backend\.env.demo`：
@@ -38,7 +59,7 @@ Copy-Item backend\.env backend\.env.demo
 DB_HOST=127.0.0.1
 DB_PORT=3306
 DB_USER=webapp_demo
-DB_PASSWORD=<步驟 1 設的那組密碼>
+DB_PASSWORD=<步驟 2 設的那組密碼>
 DB_NAME=param_store_demo
 JWT_SECRET=<另外重新產生一組，不要跟正式共用——這樣 demo 簽出來的 token 對正式後端無效，反之亦然>
 COOKIE_SECURE=true
@@ -70,7 +91,7 @@ FLUSH PRIVILEGES;
 .venv\Scripts\python.exe scripts\create_user.py --username demo --password "<自訂密碼>" --display-name "Demo" --role admin
 ```
 
-## 3. 把第二份後端包成另一個 Windows 服務
+## 4. 把後端包成一個 Windows 服務
 
 ```powershell
 nssm install webapp-backend-demo "C:\apps\web-test\backend\.venv\Scripts\python.exe" "-m uvicorn app.main:app --host 127.0.0.1 --port 8001"
@@ -79,11 +100,11 @@ nssm set webapp-backend-demo AppEnvironmentExtra "ENV_FILE=C:\apps\web-test\back
 nssm start webapp-backend-demo
 ```
 
-（跟正式的 `webapp-backend` 服務一樣的做法，只是 port 換成 `8001`、指到 `.env.demo`。）
+（之後如果也要架正式環境，正式的 `webapp-backend` 服務作法一樣，只是 port 用 `8000`、指到正式的 `.env`。）
 
-## 4. Caddy：另開一個 port，直接重用現成的前端 build
+## 5. Caddy：開一個 port 給 demo 用，直接重用剛剛 build 好的前端
 
-不用另外切路徑前綴（會牽扯到 Vite base path 設定），直接在 `deploy/Caddyfile` 多加一個監聽別的 port 的 site block最簡單，前端程式碼完全不用動：
+不用切路徑前綴（會牽扯到 Vite base path 設定），用一個 port 最簡單，前端程式碼完全不用動。如果 `deploy\Caddyfile` 這個檔案在主機上還不存在，就直接把下面這段存成 `deploy\Caddyfile`；如果之後也架了正式環境、`deploy\Caddyfile` 裡已經有正式站台的設定，就把下面這段**加進去**（同一個 Caddyfile 裡可以有多個 site block）：
 
 ```caddyfile
 :8444 {
@@ -101,12 +122,29 @@ nssm start webapp-backend-demo
 }
 ```
 
-`caddy reload --config deploy\Caddyfile` 後，demo 網址就是 `https://<主機IP>:8444`，用上面建立的 `demo`/`<自訂密碼>` 登入即可。正式網址（443）完全不受影響，兩邊是兩個獨立的後端行程、兩個獨立的資料庫 schema。
+這台主機如果還沒跑過 Caddy，第一次用這個指令啟動（前景執行，方便先確認沒有錯誤訊息）：
 
-## 5. 以後 demo 要更新
+```powershell
+cd C:\apps\web-test\deploy
+caddy run --config Caddyfile
+```
+
+第一次連線瀏覽器會警告「不受信任的憑證」（`tls internal` 的自簽憑證），照 Caddy 的提示把它的本機 CA 加入信任即可。確認 `https://<主機IP>:8444` 能連上、能用 `demo`/`<自訂密碼>` 登入之後，把它也用 NSSM 包成服務（開機自動啟動），做法同第 4 步：
+
+```powershell
+nssm install caddy "C:\path\to\caddy.exe" "run --config C:\apps\web-test\deploy\Caddyfile"
+nssm set caddy AppDirectory "C:\apps\web-test\deploy"
+nssm start caddy
+```
+
+如果主機上已經有 Caddy 服務在跑（例如之前就架了正式環境），改成 `caddy reload --config deploy\Caddyfile` 讓它讀到新加的 `:8444` 站台即可，不用重裝服務。
+
+demo 網址就是 `https://<主機IP>:8444`。正式網址（443，如果之後也架的話）完全不受影響，兩邊是兩個獨立的後端行程、兩個獨立的資料庫 schema。
+
+## 6. 以後 demo 要更新
 
 - 想要讓 demo 的程式碼（功能、畫面）跟上最新開發：正常跑 `deploy/deploy.ps1` 更新正式環境後，額外重啟一下 `webapp-backend-demo` 服務（`nssm restart webapp-backend-demo`）即可——因為兩個後端共用同一份 repo 程式碼、同一份 `frontend/dist`，差別只在各自的 `.env*`。
-- 想要讓 demo 的「資料」重新對齊正式最新資料：重跑一次本文件的步驟 1（`db/demo_setup.sql` 裡的 `CREATE DATABASE IF NOT EXISTS`/`CREATE TABLE`會在表已存在時報錯，所以重跑前先手動 `DROP DATABASE param_store_demo;`，再整個跑一次）。
+- 想要讓 demo 的「資料」重新對齊正式最新資料：重跑一次本文件的步驟 2（`db/demo_setup.sql` 裡的 `CREATE DATABASE IF NOT EXISTS`/`CREATE TABLE`會在表已存在時報錯，所以重跑前先手動 `DROP DATABASE param_store_demo;`，再整個跑一次）。
 
 ## 安全提醒
 

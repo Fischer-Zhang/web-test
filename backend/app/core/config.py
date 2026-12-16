@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -10,9 +11,16 @@ class Settings(BaseSettings):
 
     Never put real secrets in source control: backend/.env is git-ignored,
     only backend/.env.example is committed.
+
+    The env file path can be overridden with the ENV_FILE environment
+    variable (e.g. ENV_FILE=.env.demo), so a second instance of this same
+    codebase (see deploy/demo-setup.md) can point at a different database
+    without duplicating or patching any code.
     """
 
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=os.environ.get("ENV_FILE", ".env"), env_file_encoding="utf-8", extra="ignore"
+    )
 
     # --- Database (param_store) ---
     db_host: str = "127.0.0.1"

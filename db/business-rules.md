@@ -111,3 +111,35 @@
 - **`console_fields.is_key` 用來組 `RecordKey`（修改紀錄用的可讀識別字串），存檔時用來定位要 `UPDATE` 哪一列的 `WHERE` 條件也是用它**——但它不一定等於資料庫真正的 `PRIMARY KEY`/`UNIQUE` 約束（見第 3 節說明）。新增時的重複偵測改交給資料庫的真實約束（`IntegrityError`），`is_key` 只用來組識別字串，兩者職責分開。
 - **新增列的「全部空白就跳過」規則**：`is_new=true` 的列，若所有 `edit_mode IN ('Y','NEW')` 且非 `A` 型別的欄位都是空的，直接略過、不當成錯誤——對應 VBA 判斷「這列是不是真的有新資料」的邏輯，避免使用者按了「新增一列」又沒填就儲存時被要求填必填欄位。
 - **`console_grids` 的實際資料列還是沒拿到**（只確認過 `console_fields` 的 87 筆真實資料），`db/console_config_seed.sql` 裡 `table_name` 是從欄位名稱比對反推、`order_by`／`key_format` 是從 `is_key` 與僅有的一筆 `change_log` 樣本（`anneal_cus` 的 `上銀-滑軌|NR12|S55C|16|1`）反推，不是正式資料——上線前務必對照正式 `console_grids` 表核對一次。
+
+## 11. `webapp_svc` 建議授權清單（取代 Excel 現在用的 root）
+
+部署主機跟 MySQL 是同一台機器，後端用 `127.0.0.1` 連線（見 `backend/.env.example`），所以帳號的允許來源直接收斂成 `127.0.0.1`，不用 `%`（任何主機）：
+
+```sql
+CREATE USER 'webapp_svc'@'127.0.0.1' IDENTIFIED BY '<設一組新密碼，填進 backend/.env 的 DB_PASSWORD>';
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON param_store.steel_grades           TO 'webapp_svc'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE, DELETE ON param_store.steel_compositions     TO 'webapp_svc'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE, DELETE ON param_store.steel_annealing        TO 'webapp_svc'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE, DELETE ON param_store.tolerance_segments     TO 'webapp_svc'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE, DELETE ON param_store.tolerance_values       TO 'webapp_svc'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE, DELETE ON param_store.anneal_preset_custom   TO 'webapp_svc'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE, DELETE ON param_store.preset_bar_form        TO 'webapp_svc'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE, DELETE ON param_store.preset_coil_form       TO 'webapp_svc'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE, DELETE ON param_store.preset_packing_methods TO 'webapp_svc'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE, DELETE ON param_store.preset_basic_values    TO 'webapp_svc'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE, DELETE ON param_store.corner_radius          TO 'webapp_svc'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE, DELETE ON param_store.prop_items             TO 'webapp_svc'@'127.0.0.1';
+GRANT SELECT                         ON param_store.prop_item_links       TO 'webapp_svc'@'127.0.0.1';
+GRANT SELECT, INSERT                 ON param_store.change_log            TO 'webapp_svc'@'127.0.0.1';
+GRANT SELECT                         ON param_store.console_modules       TO 'webapp_svc'@'127.0.0.1';
+GRANT SELECT                         ON param_store.console_grids         TO 'webapp_svc'@'127.0.0.1';
+GRANT SELECT                         ON param_store.console_fields        TO 'webapp_svc'@'127.0.0.1';
+GRANT SELECT                         ON param_store.v_param_overview      TO 'webapp_svc'@'127.0.0.1';
+-- 不授權 test 表、不給任何 DDL 權限（CREATE/ALTER/DROP 都不給）
+
+FLUSH PRIVILEGES;
+```
+
+之後鋼種清單／編輯（Phase 4）跟使用者管理頁（Phase 7）如果要新增寫入其他表，記得回來這裡補權限。

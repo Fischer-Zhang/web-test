@@ -19,6 +19,18 @@
       - backend\.venv already created (python -m venv backend\.venv)
       - NSSM service "webapp-backend" already installed, pointed at
         backend\.venv\Scripts\uvicorn.exe app.main:app --host 127.0.0.1 --port 8000
+
+    Known sharp edge: the alembic step below runs as webapp_svc, which has
+    no DDL rights at all on purpose (db/business-rules.md §11) -- today's
+    one migration (app_users/app_refresh_tokens) was already created with
+    root the first time (nssm-setup.md step 5), so routine re-runs of this
+    script never need to actually create or alter anything and this line
+    is normally a no-op. If a FUTURE migration ever adds a new app_ table
+    or column, this step will fail with a MySQL permissions error -- that
+    is not this script's bug; it means an operator needs to run that one
+    new migration manually with root once (same technique as nssm-setup.md
+    step 5), then grant webapp_svc DML on whatever it created, before
+    re-running this script.
 #>
 
 $ErrorActionPreference = "Stop"

@@ -70,10 +70,19 @@ COOKIE_SECURE=true
 ```powershell
 cd backend
 $env:ENV_FILE = ".env.demo"
-.venv\Scripts\python.exe -m alembic upgrade head
 ```
 
-這樣 migration 就會對著 `param_store_demo` 建出全新、空的 `app_users`/`app_refresh_tokens`（demo 登入帳號從頭開始，不會混到正式帳號）。
+**⚠️ 這裡不能直接跑 `alembic upgrade head`**：`.env.demo` 裡的 `DB_USER=webapp_demo` 跟正式的 `webapp_svc` 一樣，故意沒有任何 DDL 權限，建表會被 MySQL 拒絕（`CREATE command denied`）。這一步要暫時用 `root` 蓋過去：
+
+```powershell
+$env:DB_USER = "root"
+$env:DB_PASSWORD = "<root 密碼>"
+.venv\Scripts\python.exe -m alembic upgrade head
+Remove-Item Env:\DB_USER
+Remove-Item Env:\DB_PASSWORD
+```
+
+（這兩個環境變數的優先權比 `.env.demo` 檔案裡的設定高，跑完就清掉，`$env:ENV_FILE` 不用動，後面的指令一樣讀 `.env.demo`、一樣是 `webapp_demo`。）這樣 migration 就會對著 `param_store_demo` 建出全新、空的 `app_users`/`app_refresh_tokens`（demo 登入帳號從頭開始，不會混到正式帳號）。
 
 migration 跑完後，回到 MySQL 補上 demo 帳號對這兩張新表的權限（`demo_setup.sql` 執行當下這兩張表還不存在，所以沒辦法先授權）：
 
@@ -85,7 +94,7 @@ FLUSH PRIVILEGES;
 
 建立一個 demo 專用的管理員帳號（跟正式帳號密碼不要共用）：
 
-同一個 shell session（`$env:ENV_FILE` 還在）接著跑：
+同一個 shell session（`$env:ENV_FILE` 還在，`DB_USER`/`DB_PASSWORD` 已經清掉、所以這步是用 `webapp_demo` 執行，補完權限後沒問題）接著跑：
 
 ```powershell
 .venv\Scripts\python.exe scripts\create_user.py --username demo --password "<自訂密碼>" --display-name "Demo" --role admin

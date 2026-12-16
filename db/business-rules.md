@@ -142,7 +142,19 @@ GRANT SELECT                         ON param_store.v_param_overview      TO 'we
 FLUSH PRIVILEGES;
 ```
 
-之後鋼種清單／編輯（Phase 4）跟使用者管理頁（Phase 7）如果要新增寫入其他表，記得回來這裡補權限。
+**⚠️ `app_users`／`app_refresh_tokens` 這兩張表的授權，必須等 migration 建出表之後才能補，不能跟上面這批一起下**：MySQL 的 `GRANT ... ON db.table` 要求那張表已經存在，而這兩張表是 `alembic upgrade head`（`deploy/nssm-setup.md` 第 5 步）才會建出來的。所以正確順序是：
+
+1. 先執行上面這批 `CREATE USER`／`GRANT`（這時 `app_users`/`app_refresh_tokens` 還不存在，先不管它們）。
+2. 跑 migration 建出 `app_users`/`app_refresh_tokens` ——**這一步不能用 `webapp_svc`**，因為它完全沒有 DDL 權限（這是刻意的：一個會被網頁後端直接連線的帳號，權限範圍應該盡量窄，被盜用時頂多讀寫資料、不能改結構）。要用 `root`（或另一個有 DDL 權限的帳號）執行這一次，之後就不再需要。
+3. 兩張表建出來之後，立刻補上這兩個 GRANT（`webapp_svc` 日常執行時——登入寫入 `app_refresh_tokens`、使用者管理頁讀寫 `app_users`——都要用到）：
+   ```sql
+   GRANT SELECT, INSERT, UPDATE, DELETE ON param_store.app_users           TO 'webapp_svc'@'127.0.0.1';
+   GRANT SELECT, INSERT, UPDATE, DELETE ON param_store.app_refresh_tokens  TO 'webapp_svc'@'127.0.0.1';
+   FLUSH PRIVILEGES;
+   ```
+4. 之後 `backend/.env` 的 `DB_USER`/`DB_PASSWORD` 全程都用 `webapp_svc`，不會再用到 `root`。
+
+完整順序對照 `deploy/nssm-setup.md`。
 
 ## 12. 鋼種清單／編輯（Phase 4 已實作，`backend/app/services/steel_grades.py`）
 

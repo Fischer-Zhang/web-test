@@ -196,10 +196,33 @@ function buildSaveSegments(): ToleranceSegmentSavePayload[] {
   return out;
 }
 
+function findHalfFilledCellErrors(): string[] {
+  const errors: string[] = [];
+  rows.value.forEach((row, idx) => {
+    const label = row.code || `第 ${idx + 1} 列`;
+    for (const state of processStates.value) {
+      const c = row.cells[state];
+      const minusFilled = c.tol_minus !== null;
+      const plusFilled = c.tol_plus !== null;
+      if (minusFilled !== plusFilled) {
+        errors.push(`‧${label}：「${state}」的 (-) 和 (+) 要嘛兩個都填，要嘛兩個都留空`);
+      }
+    }
+  });
+  return errors;
+}
+
 async function onSave(): Promise<void> {
-  const segments = buildSaveSegments();
   saveErrors.value = [];
   saveConflict.value = null;
+
+  const halfFilledErrors = findHalfFilledCellErrors();
+  if (halfFilledErrors.length > 0) {
+    saveErrors.value = halfFilledErrors;
+    return;
+  }
+
+  const segments = buildSaveSegments();
   if (segments.length === 0) {
     ElMessage.info("沒有任何變更。");
     return;

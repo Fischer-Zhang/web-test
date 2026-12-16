@@ -83,14 +83,38 @@ def _validate_values(values: list[ToleranceValuePayload], who: str) -> list[str]
     return errors
 
 
+_SIZE_MAX = Decimal("99999.99")  # tolerance_segments.size_gt/size_le is DECIMAL(7,2)
+
+
+def _validate_text_field(value: str, label: str, who: str) -> list[str]:
+    # code/shape/shape_param are all VARCHAR(16); a value past that length
+    # would otherwise only fail inside db.flush() as an uncaught DataError
+    # (MySQL's strict sql_mode rejects truncation) instead of a clean 422.
+    errors: list[str] = []
+    if not value.strip():
+        errors.append(f"‧{who}：{label} 不可空白")
+    elif len(value) > 16:
+        errors.append(f"‧{who}：{label} 不可超過 16 個字")
+    return errors
+
+
+def _validate_size(value: float, label: str, who: str) -> list[str]:
+    errors: list[str] = []
+    d = _dec(value)
+    if not (Decimal("0") <= d <= _SIZE_MAX):
+        errors.append(f"‧{who}：{label} 必須介於 0–{_SIZE_MAX}")
+    elif d != d.quantize(Decimal("0.01")):
+        errors.append(f"‧{who}：{label} 最多只能有 2 位小數")
+    return errors
+
+
 def validate_segment(item: ToleranceSegmentSaveItem, who: str) -> list[str]:
     errors: list[str] = []
-    if not item.code.strip():
-        errors.append(f"‧{who}：代碼 不可空白")
-    if not item.shape.strip():
-        errors.append(f"‧{who}：形狀 不可空白")
-    if not item.shape_param.strip():
-        errors.append(f"‧{who}：參數 不可空白")
+    errors.extend(_validate_text_field(item.code, "代碼", who))
+    errors.extend(_validate_text_field(item.shape, "形狀", who))
+    errors.extend(_validate_text_field(item.shape_param, "參數", who))
+    errors.extend(_validate_size(item.size_gt, "尺寸下界", who))
+    errors.extend(_validate_size(item.size_le, "尺寸上界", who))
     if item.size_gt >= item.size_le:
         errors.append(f"‧{who}：尺寸下界 必須小於 尺寸上界")
     errors.extend(_validate_values(item.values, who))
@@ -159,6 +183,7 @@ def save_tolerances(
     conflicts: list[str] = []
     to_insert: list[ToleranceSegmentSaveItem] = []
     to_update: list[tuple[ToleranceSegment, ToleranceSegmentSaveItem]] = []
+    seen_ids: set[int] = set()
 
     for idx, item in enumerate(segments):
         who = f"第 {idx + 1} 段" + ("（新增）" if item.id is None else "")
@@ -170,6 +195,16 @@ def save_tolerances(
         if item.id is None:
             to_insert.append(item)
             continue
+
+        # Without this, the same id appearing twice in one batch would pass
+        # the version check both times (mutation is deferred until after
+        # this loop) and queue two edits against the same ORM object --
+        # the second _diff_and_apply() would silently overwrite the
+        # first's changes instead of either being rejected cleanly.
+        if item.id in seen_ids:
+            errors.append(f"‧{who}：同一批次裡重複出現這個公差段，請分開送出")
+            continue
+        seen_ids.add(item.id)
 
         segment = db.get(ToleranceSegment, item.id)
         if segment is None:

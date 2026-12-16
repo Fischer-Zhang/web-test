@@ -228,3 +228,58 @@ def test_duplicate_segment_on_create_is_a_clean_conflict(editor_client, legacy_d
     )
     assert dup.status_code == 409
     assert dup.json()["detail"]["duplicates"]
+
+
+def test_create_rejects_code_over_16_chars(editor_client):
+    """code/shape/shape_param are all VARCHAR(16) -- without this check the
+    request would 500 with an uncaught DataError at db.flush() instead of a
+    clean 422 (found during adversarial review of this phase)."""
+    payload = _segment_payload("X" * 17, "測試形", 0, 3, 0.05)
+    resp = editor_client.put("/api/tolerances", json={"segments": [payload]}, headers=CSRF_HEADERS)
+    assert resp.status_code == 422
+    assert any("16 個字" in e for e in resp.json()["detail"]["errors"])
+
+
+def test_create_rejects_size_with_too_many_decimals(editor_client):
+    """size_gt/size_le are DECIMAL(7,2) -- a 3rd decimal place would
+    otherwise only fail inside db.flush() as an uncaught DataError."""
+    code = _unique_code("TOL")
+    payload = _segment_payload(code, "測試形", 0.001, 3, 0.05)
+    resp = editor_client.put("/api/tolerances", json={"segments": [payload]}, headers=CSRF_HEADERS)
+    assert resp.status_code == 422
+    assert any("2 位小數" in e for e in resp.json()["detail"]["errors"])
+
+
+def test_duplicate_id_in_same_batch_is_rejected(editor_client, legacy_db):
+    """Without this check, the same id appearing twice in one batch would
+    pass the version check both times (mutation is deferred) and queue two
+    edits against the same ORM object -- the second would silently
+    overwrite the first's changes instead of being rejected cleanly."""
+    _, cleanup = legacy_db
+    code = _unique_code("TOL")
+    _register_cleanup(cleanup, code)
+
+    create_resp = editor_client.put(
+        "/api/tolerances",
+        json={"segments": [_segment_payload(code, "測試形", 0, 3, 0.05)]},
+        headers=CSRF_HEADERS,
+    )
+    seg = next(s for s in editor_client.get("/api/tolerances").json() if s["code"] == code)
+
+    edit_a = _segment_payload(code, "測試形", 0, 3, 0.11)
+    edit_a["id"] = seg["id"]
+    edit_a["version"] = seg["version"]
+    edit_b = _segment_payload(code, "測試形", 0, 3, 0.22)
+    edit_b["id"] = seg["id"]
+    edit_b["version"] = seg["version"]
+
+    resp = editor_client.put(
+        "/api/tolerances", json={"segments": [edit_a, edit_b]}, headers=CSRF_HEADERS
+    )
+    assert resp.status_code == 422
+    assert any("重複出現" in e for e in resp.json()["detail"]["errors"])
+
+    # Nothing from the rejected batch should have been applied.
+    seg_after = next(s for s in editor_client.get("/api/tolerances").json() if s["code"] == code)
+    assert seg_after["version"] == seg["version"]
+    assert create_resp.status_code == 200

@@ -78,9 +78,7 @@ def _login_as(client: TestClient, db_session, role: UserRole, display_name: str)
         )
     )
     db_session.commit()
-    resp = client.post(
-        "/api/auth/login", json={"username": username, "password": "pw"}, headers=CSRF_HEADERS
-    )
+    resp = client.post("/api/auth/login", json={"username": username, "password": "pw"}, headers=CSRF_HEADERS)
     assert resp.status_code == 200
     return client
 
@@ -97,3 +95,10 @@ def editor_client(client: TestClient, db_session) -> TestClient:
     """A TestClient already logged in as a fresh, unique `editor` account --
     for endpoints that write data (e.g. POST /api/grids/{code})."""
     return _login_as(client, db_session, UserRole.editor, "編輯測試")
+
+
+@pytest.fixture
+def admin_client(client: TestClient, db_session) -> TestClient:
+    """A TestClient already logged in as a fresh, unique `admin` account --
+    for admin-only endpoints (e.g. /api/admin/users)."""
+    return _login_as(client, db_session, UserRole.admin, "管理員測試")

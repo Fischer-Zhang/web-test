@@ -3,6 +3,7 @@ from __future__ import annotations
 from fastapi import FastAPI, Request, Response
 from starlette.middleware.base import BaseHTTPMiddleware
 
+from app.api.routes import admin_users as admin_users_routes
 from app.api.routes import anneal_report as anneal_report_routes
 from app.api.routes import auth as auth_routes
 from app.api.routes import change_log as change_log_routes
@@ -51,6 +52,7 @@ def create_app() -> FastAPI:
     app.include_router(tolerances_routes.router)
     app.include_router(furnace_routes.router)
     app.include_router(anneal_report_routes.router)
+    app.include_router(admin_users_routes.router)
     return app
 
 

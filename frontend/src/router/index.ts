@@ -58,6 +58,12 @@ const router = createRouter({
           name: "grid-detail",
           component: () => import("@/pages/DynamicGridView.vue"),
         },
+        {
+          path: "admin/users",
+          name: "admin-users",
+          component: () => import("@/pages/AdminUsersView.vue"),
+          meta: { requiresAdmin: true },
+        },
       ],
     },
   ],
@@ -72,6 +78,9 @@ router.beforeEach(async (to) => {
     return { name: "login", query: { redirect: to.fullPath } };
   }
   if (to.name === "login" && auth.user) {
+    return { name: "dashboard" };
+  }
+  if (to.meta.requiresAdmin && auth.user?.role !== "admin") {
     return { name: "dashboard" };
   }
   return true;

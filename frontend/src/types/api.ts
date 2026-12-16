@@ -280,3 +280,33 @@ export interface AnnealReportResponse {
   standard: StandardAnnealRow[];
   custom: CustomAnnealRow[];
 }
+
+export type AppUserRole = "viewer" | "editor" | "admin";
+
+export interface AdminUserListItem {
+  id: number;
+  username: string;
+  display_name: string;
+  role: AppUserRole;
+  is_active: boolean;
+  created_at: string;
+  last_login_at: string | null;
+}
+
+export interface AdminUserCreateRequest {
+  username: string;
+  password: string;
+  display_name: string;
+  role: AppUserRole;
+}
+
+export interface AdminUserUpdateRequest {
+  display_name?: string;
+  role?: AppUserRole;
+  is_active?: boolean;
+  password?: string;
+}
+
+export interface AdminUserErrorDetail {
+  errors?: string[];
+}

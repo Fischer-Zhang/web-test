@@ -7,7 +7,7 @@ import { useAuthStore } from "@/stores/auth";
 const auth = useAuthStore();
 const router = useRouter();
 
-const NAV_ITEMS = [
+const BASE_NAV_ITEMS = [
   { to: "/", label: "主控台", exact: true },
   { to: "/overview", label: "總覽", exact: false },
   { to: "/steel-grades", label: "鋼種清單", exact: false },
@@ -17,6 +17,12 @@ const NAV_ITEMS = [
   { to: "/change-log", label: "修改紀錄", exact: false },
   { to: "/grids", label: "通用表格", exact: false },
 ];
+
+const NAV_ITEMS = computed(() =>
+  auth.user?.role === "admin"
+    ? [...BASE_NAV_ITEMS, { to: "/admin/users", label: "使用者管理", exact: false }]
+    : BASE_NAV_ITEMS,
+);
 
 const roleLabel = computed(() => {
   switch (auth.user?.role) {

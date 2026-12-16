@@ -259,9 +259,14 @@ function onCancel(): void {
 
 <template>
   <div v-loading="loading">
-    <div class="toolbar">
-      <h2>{{ isNew ? "新增鋼種" : `編輯鋼種：${form.name}` }}</h2>
-      <div class="toolbar-actions">
+    <div class="page-header">
+      <div>
+        <h2>{{ isNew ? "新增鋼種" : `編輯鋼種：${form.name}` }}</h2>
+        <p class="page-hint">
+          含化學成分、標準退火條件；儲存時整組一起比對版本，避免跟別人同時修改互相覆蓋。
+        </p>
+      </div>
+      <div class="page-actions">
         <el-button @click="onCancel">
           返回清單
         </el-button>
@@ -307,285 +312,295 @@ function onCancel(): void {
       </el-button>
     </el-alert>
 
-    <el-form
-      label-width="110px"
-      class="basic-form"
-    >
-      <div class="form-grid">
-        <el-form-item label="鋼種名稱 *">
-          <el-input v-model="form.name" />
+    <div class="surface-card section">
+      <h3 class="section-title">
+        基本資料
+      </h3>
+      <el-form
+        label-width="110px"
+        class="basic-form"
+      >
+        <div class="form-grid">
+          <el-form-item label="鋼種名稱 *">
+            <el-input v-model="form.name" />
+          </el-form-item>
+          <el-form-item label="代碼">
+            <el-input v-model="form.code" />
+          </el-form-item>
+          <el-form-item label="簡稱">
+            <el-input v-model="form.short_name" />
+          </el-form-item>
+          <el-form-item label="國籍規格 *">
+            <el-select
+              v-model="form.standard"
+              filterable
+              allow-create
+              default-first-option
+              style="width: 100%"
+            >
+              <el-option
+                v-for="s in standards"
+                :key="s"
+                :label="s"
+                :value="s"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="類別 *">
+            <el-select
+              v-model="form.category"
+              filterable
+              allow-create
+              default-first-option
+              style="width: 100%"
+            >
+              <el-option
+                v-for="c in categories"
+                :key="c"
+                :label="c"
+                :value="c"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="子類別">
+            <el-input v-model="form.subcategory" />
+          </el-form-item>
+          <el-form-item label="使用狀態 *">
+            <el-select
+              v-model="form.status"
+              style="width: 100%"
+            >
+              <el-option
+                v-for="s in statuses"
+                :key="s"
+                :label="s"
+                :value="s"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="其他元素">
+            <el-input v-model="form.other_elements" />
+          </el-form-item>
+          <el-form-item label="特性">
+            <el-input v-model="form.characteristics" />
+          </el-form-item>
+        </div>
+        <el-form-item label="備註">
+          <el-input
+            v-model="form.remarks"
+            type="textarea"
+            :rows="2"
+          />
         </el-form-item>
-        <el-form-item label="代碼">
-          <el-input v-model="form.code" />
-        </el-form-item>
-        <el-form-item label="簡稱">
-          <el-input v-model="form.short_name" />
-        </el-form-item>
-        <el-form-item label="國籍規格 *">
-          <el-select
-            v-model="form.standard"
-            filterable
-            allow-create
-            default-first-option
-            style="width: 100%"
-          >
-            <el-option
-              v-for="s in standards"
-              :key="s"
-              :label="s"
-              :value="s"
-            />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="類別 *">
-          <el-select
-            v-model="form.category"
-            filterable
-            allow-create
-            default-first-option
-            style="width: 100%"
-          >
-            <el-option
-              v-for="c in categories"
-              :key="c"
-              :label="c"
-              :value="c"
-            />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="子類別">
-          <el-input v-model="form.subcategory" />
-        </el-form-item>
-        <el-form-item label="使用狀態 *">
-          <el-select
-            v-model="form.status"
-            style="width: 100%"
-          >
-            <el-option
-              v-for="s in statuses"
-              :key="s"
-              :label="s"
-              :value="s"
-            />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="其他元素">
-          <el-input v-model="form.other_elements" />
-        </el-form-item>
-        <el-form-item label="特性">
-          <el-input v-model="form.characteristics" />
-        </el-form-item>
-      </div>
-      <el-form-item label="備註">
-        <el-input
-          v-model="form.remarks"
-          type="textarea"
-          :rows="2"
-        />
-      </el-form-item>
-    </el-form>
+      </el-form>
+    </div>
 
-    <h3>化學成分</h3>
-    <el-table
-      :data="compositions"
-      size="small"
-      border
-    >
-      <el-table-column
-        label="元素"
-        width="120"
+    <div class="surface-card section">
+      <h3 class="section-title">
+        化學成分
+      </h3>
+      <el-table
+        :data="compositions"
+        size="small"
+        border
       >
-        <template #default="{ row }">
-          <el-select
-            v-model="row.element"
-            size="small"
-          >
-            <el-option
-              v-for="e in elements"
-              :key="e"
-              :label="e"
-              :value="e"
+        <el-table-column
+          label="元素"
+          width="120"
+        >
+          <template #default="{ row }">
+            <el-select
+              v-model="row.element"
+              size="small"
+            >
+              <el-option
+                v-for="e in elements"
+                :key="e"
+                :label="e"
+                :value="e"
+              />
+            </el-select>
+          </template>
+        </el-table-column>
+        <el-table-column
+          label="含量下限 %"
+          width="130"
+        >
+          <template #default="{ row }">
+            <el-input-number
+              v-model="row.min_pct"
+              :controls="false"
+              size="small"
+              style="width: 100%"
+              @change="onBoundsChanged(row)"
             />
-          </el-select>
-        </template>
-      </el-table-column>
-      <el-table-column
-        label="含量下限 %"
-        width="130"
-      >
-        <template #default="{ row }">
-          <el-input-number
-            v-model="row.min_pct"
-            :controls="false"
-            size="small"
-            style="width: 100%"
-            @change="onBoundsChanged(row)"
-          />
-        </template>
-      </el-table-column>
-      <el-table-column
-        label="含量上限 %"
-        width="130"
-      >
-        <template #default="{ row }">
-          <el-input-number
-            v-model="row.max_pct"
-            :controls="false"
-            size="small"
-            style="width: 100%"
-            @change="onBoundsChanged(row)"
-          />
-        </template>
-      </el-table-column>
-      <el-table-column label="顯示文字（存檔時會用到的文字）">
-        <template #default="{ row }">
-          {{ compositionDisplayText(row) }}
-        </template>
-      </el-table-column>
-      <el-table-column
-        label=""
-        width="70"
-      >
-        <template #default="{ row }">
-          <el-button
-            link
-            type="danger"
-            size="small"
-            @click="removeCompositionRow(row)"
-          >
-            移除
-          </el-button>
-        </template>
-      </el-table-column>
-    </el-table>
-    <el-button
-      class="add-row-btn"
-      @click="addCompositionRow"
-    >
-      新增元素
-    </el-button>
-
-    <h3>標準退火條件</h3>
-    <el-checkbox
-      v-model="hasAnnealing"
-      @change="onToggleAnnealing"
-    >
-      這個鋼種有設定標準退火條件
-    </el-checkbox>
-
-    <el-form
-      v-if="hasAnnealing"
-      label-width="140px"
-      class="basic-form anneal-form"
-    >
-      <div class="form-grid">
-        <el-form-item label="保溫溫度(℃) *">
-          <el-input-number
-            v-model="annealing.hold_temp"
-            :controls="false"
-            style="width: 100%"
-          />
-        </el-form-item>
-        <el-form-item label="保溫時數(hr)">
-          <el-input-number
-            v-model="annealing.hold_hours"
-            :controls="false"
-            style="width: 100%"
-          />
-        </el-form-item>
-        <el-form-item label="AC1溫度(℃)">
-          <el-input-number
-            v-model="annealing.ac1_temp"
-            :controls="false"
-            style="width: 100%"
-          />
-        </el-form-item>
-        <el-form-item label="退火型式">
-          <el-select
-            v-model="annealing.anneal_type"
-            filterable
-            allow-create
-            default-first-option
-            clearable
-            style="width: 100%"
-          >
-            <el-option
-              v-for="t in annealTypes"
-              :key="t"
-              :label="t"
-              :value="t"
+          </template>
+        </el-table-column>
+        <el-table-column
+          label="含量上限 %"
+          width="130"
+        >
+          <template #default="{ row }">
+            <el-input-number
+              v-model="row.max_pct"
+              :controls="false"
+              size="small"
+              style="width: 100%"
+              @change="onBoundsChanged(row)"
             />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="升溫速率(℃/hr) *">
-          <el-input-number
-            v-model="annealing.heat_rate"
-            :controls="false"
-            style="width: 100%"
-          />
-        </el-form-item>
-        <el-form-item label="爐冷速率(℃/hr) *">
-          <el-input-number
-            v-model="annealing.cool_rate"
-            :controls="false"
-            style="width: 100%"
-          />
-        </el-form-item>
-        <el-form-item label="爐冷至溫度(℃) *">
-          <el-input-number
-            v-model="annealing.cool_to_temp"
-            :controls="false"
-            style="width: 100%"
-          />
-        </el-form-item>
-        <el-form-item label="HRB下限">
-          <el-input-number
-            v-model="annealing.hrb_min"
-            :controls="false"
-            style="width: 100%"
-          />
-        </el-form-item>
-        <el-form-item label="HRB上限">
-          <el-input-number
-            v-model="annealing.hrb_max"
-            :controls="false"
-            style="width: 100%"
-          />
-        </el-form-item>
-      </div>
-      <p
-        v-if="computedAnnealing"
-        class="computed-hint"
+          </template>
+        </el-table-column>
+        <el-table-column label="顯示文字（存檔時會用到的文字）">
+          <template #default="{ row }">
+            {{ compositionDisplayText(row) }}
+          </template>
+        </el-table-column>
+        <el-table-column
+          label=""
+          width="70"
+        >
+          <template #default="{ row }">
+            <el-button
+              link
+              type="danger"
+              size="small"
+              @click="removeCompositionRow(row)"
+            >
+              移除
+            </el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      <el-button
+        class="add-row-btn"
+        @click="addCompositionRow"
       >
-        資料庫自動算出：升溫時數 {{ computedAnnealing.heat_hours ?? "—" }} h、
-        爐冷時數 {{ computedAnnealing.cool_hours ?? "—" }} h、
-        HRB中心 {{ computedAnnealing.hrb_center ?? "—" }}
-        （存檔後會依新的數值重新計算）
-      </p>
-    </el-form>
+        新增元素
+      </el-button>
+    </div>
+
+    <div class="surface-card section">
+      <h3 class="section-title">
+        標準退火條件
+      </h3>
+      <el-checkbox
+        v-model="hasAnnealing"
+        class="anneal-toggle"
+        @change="onToggleAnnealing"
+      >
+        這個鋼種有設定標準退火條件
+      </el-checkbox>
+
+      <el-form
+        v-if="hasAnnealing"
+        label-width="140px"
+        class="basic-form anneal-form"
+      >
+        <div class="form-grid">
+          <el-form-item label="保溫溫度(℃) *">
+            <el-input-number
+              v-model="annealing.hold_temp"
+              :controls="false"
+              style="width: 100%"
+            />
+          </el-form-item>
+          <el-form-item label="保溫時數(hr)">
+            <el-input-number
+              v-model="annealing.hold_hours"
+              :controls="false"
+              style="width: 100%"
+            />
+          </el-form-item>
+          <el-form-item label="AC1溫度(℃)">
+            <el-input-number
+              v-model="annealing.ac1_temp"
+              :controls="false"
+              style="width: 100%"
+            />
+          </el-form-item>
+          <el-form-item label="退火型式">
+            <el-select
+              v-model="annealing.anneal_type"
+              filterable
+              allow-create
+              default-first-option
+              clearable
+              style="width: 100%"
+            >
+              <el-option
+                v-for="t in annealTypes"
+                :key="t"
+                :label="t"
+                :value="t"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="升溫速率(℃/hr) *">
+            <el-input-number
+              v-model="annealing.heat_rate"
+              :controls="false"
+              style="width: 100%"
+            />
+          </el-form-item>
+          <el-form-item label="爐冷速率(℃/hr) *">
+            <el-input-number
+              v-model="annealing.cool_rate"
+              :controls="false"
+              style="width: 100%"
+            />
+          </el-form-item>
+          <el-form-item label="爐冷至溫度(℃) *">
+            <el-input-number
+              v-model="annealing.cool_to_temp"
+              :controls="false"
+              style="width: 100%"
+            />
+          </el-form-item>
+          <el-form-item label="HRB下限">
+            <el-input-number
+              v-model="annealing.hrb_min"
+              :controls="false"
+              style="width: 100%"
+            />
+          </el-form-item>
+          <el-form-item label="HRB上限">
+            <el-input-number
+              v-model="annealing.hrb_max"
+              :controls="false"
+              style="width: 100%"
+            />
+          </el-form-item>
+        </div>
+        <p
+          v-if="computedAnnealing"
+          class="computed-hint"
+        >
+          資料庫自動算出：升溫時數 {{ computedAnnealing.heat_hours ?? "—" }} h、
+          爐冷時數 {{ computedAnnealing.cool_hours ?? "—" }} h、
+          HRB中心 {{ computedAnnealing.hrb_center ?? "—" }}
+          （存檔後會依新的數值重新計算）
+        </p>
+      </el-form>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 16px;
-}
-.toolbar h2 {
-  margin: 0;
-}
-.toolbar-actions {
-  display: flex;
-  gap: 8px;
-}
 .save-alert {
   margin-bottom: 16px;
 }
 .save-alert ul {
   margin: 4px 0;
   padding-left: 20px;
+}
+.section {
+  margin-bottom: 16px;
+}
+.section-title {
+  margin: 0 0 16px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #1a2433;
 }
 .basic-form {
   max-width: 900px;
@@ -595,14 +610,14 @@ function onCancel(): void {
   grid-template-columns: repeat(3, 1fr);
   column-gap: 16px;
 }
-h3 {
-  margin: 24px 0 12px;
-}
 .add-row-btn {
-  margin-top: 8px;
+  margin-top: 12px;
+}
+.anneal-toggle {
+  margin-bottom: 16px;
 }
 .anneal-form {
-  margin-top: 16px;
+  margin-top: 4px;
 }
 .computed-hint {
   color: #909399;

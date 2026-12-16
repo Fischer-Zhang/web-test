@@ -41,83 +41,84 @@ onMounted(load);
 
 <template>
   <div>
-    <h2>修改紀錄</h2>
-    <p class="hint">
-      最新的在最上面，Excel 與網頁的修改都會顯示在這裡。
-    </p>
-
-    <div class="filter-bar">
-      <el-input
-        v-model="tableFilter"
-        placeholder="依資料表名稱篩選，例如 steel_grades"
-        clearable
-        style="width: 280px"
-        @keyup.enter="onFilterChange"
-        @clear="onFilterChange"
-      />
-      <el-button @click="onFilterChange">
-        篩選
-      </el-button>
+    <div class="page-header">
+      <div>
+        <h2>修改紀錄</h2>
+        <p class="page-hint">
+          最新的在最上面，Excel 與網頁的修改都會顯示在這裡。
+        </p>
+      </div>
     </div>
 
-    <el-table
-      v-loading="loading"
-      :data="data?.items ?? []"
-      size="small"
-      empty-text="目前沒有修改紀錄"
-    >
-      <el-table-column
-        label="時間"
-        width="160"
-      >
-        <template #default="{ row }">
-          {{ formatDateTime(row.changed_at) }}
-        </template>
-      </el-table-column>
-      <el-table-column
-        prop="changed_by"
-        label="修改者"
-        width="120"
-      />
-      <el-table-column
-        prop="action_type"
-        label="動作"
-        width="80"
-      />
-      <el-table-column
-        prop="table_name"
-        label="對象(資料表)"
-        width="180"
-      />
-      <el-table-column
-        prop="record_key"
-        label="項目"
-        width="200"
-      />
-      <el-table-column
-        prop="change_note"
-        label="變更內容"
-      />
-    </el-table>
+    <div class="surface-card">
+      <div class="filter-bar">
+        <el-input
+          v-model="tableFilter"
+          placeholder="依資料表名稱篩選，例如 steel_grades"
+          clearable
+          style="width: 280px"
+          @keyup.enter="onFilterChange"
+          @clear="onFilterChange"
+        />
+        <el-button @click="onFilterChange">
+          篩選
+        </el-button>
+      </div>
 
-    <el-pagination
-      v-if="data && data.total > 0"
-      class="pagination"
-      layout="prev, pager, next, total"
-      :current-page="page"
-      :page-size="pageSize"
-      :total="data.total"
-      @current-change="onPageChange"
-    />
+      <el-table
+        v-loading="loading"
+        :data="data?.items ?? []"
+        size="small"
+        empty-text="目前沒有修改紀錄"
+      >
+        <el-table-column
+          label="時間"
+          width="160"
+        >
+          <template #default="{ row }">
+            {{ formatDateTime(row.changed_at) }}
+          </template>
+        </el-table-column>
+        <el-table-column
+          prop="changed_by"
+          label="修改者"
+          width="120"
+        />
+        <el-table-column
+          prop="action_type"
+          label="動作"
+          width="80"
+        />
+        <el-table-column
+          prop="table_name"
+          label="對象(資料表)"
+          width="180"
+        />
+        <el-table-column
+          prop="record_key"
+          label="項目"
+          width="200"
+        />
+        <el-table-column
+          prop="change_note"
+          label="變更內容"
+        />
+      </el-table>
+
+      <el-pagination
+        v-if="data && data.total > 0"
+        class="pagination"
+        layout="prev, pager, next, total"
+        :current-page="page"
+        :page-size="pageSize"
+        :total="data.total"
+        @current-change="onPageChange"
+      />
+    </div>
   </div>
 </template>
 
 <style scoped>
-.hint {
-  color: #909399;
-  font-size: 13px;
-  margin: 4px 0 16px;
-}
 .filter-bar {
   display: flex;
   gap: 12px;

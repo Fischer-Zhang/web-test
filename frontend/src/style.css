@@ -2,8 +2,39 @@
   box-sizing: border-box;
 }
 
+:root {
+  /* Element Plus theme overrides -- a deeper, more deliberate blue than the
+     default #409EFF, plus a slightly softer corner radius across every
+     component (buttons/inputs/cards/tags all read --el-border-radius-base). */
+  --el-color-primary: #2e5aac;
+  --el-color-primary-light-3: #6b8dc9;
+  --el-color-primary-light-5: #9db4da;
+  --el-color-primary-light-7: #cfdaee;
+  --el-color-primary-light-8: #e3ebf5;
+  --el-color-primary-light-9: #f1f5fb;
+  --el-color-primary-dark-2: #24498c;
+  --el-border-radius-base: 6px;
+
+  /* App-specific tokens, used by AppLayout.vue and the shared page-layout
+     utility classes below -- kept as CSS vars (not scoped per-component) so
+     every page composes the same look without repeating these values. */
+  --app-bg: #f2f4f8;
+  --app-header-bg: #1c2b45;
+  --app-header-text: #e7ecf5;
+  --app-header-text-dim: #9fb0cc;
+  --app-card-radius: 10px;
+  --app-card-shadow:
+    0 1px 2px rgba(16, 24, 40, 0.04),
+    0 4px 10px rgba(16, 24, 40, 0.05);
+}
+
+html,
 body {
   margin: 0;
+  background: var(--app-bg);
+}
+
+body {
   font-family:
     "Noto Sans TC",
     -apple-system,
@@ -11,4 +42,55 @@ body {
     "Microsoft JhengHei",
     sans-serif;
   color: #1f2d3d;
+}
+
+/* ---------------------------------------------------------------------
+   Shared page-layout utilities. Every page rendered inside AppLayout.vue
+   uses these instead of redefining near-identical "title + hint" and
+   "white card on grey canvas" CSS per component.
+   --------------------------------------------------------------------- */
+.page-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+.page-header h2 {
+  margin: 0 0 4px;
+  font-size: 19px;
+  font-weight: 600;
+  color: #1a2433;
+}
+.page-hint {
+  margin: 0;
+  color: #8a94a6;
+  font-size: 13px;
+}
+.page-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+  padding-top: 2px;
+}
+
+.surface-card {
+  background: #fff;
+  border-radius: var(--app-card-radius);
+  box-shadow: var(--app-card-shadow);
+  padding: 20px 24px;
+}
+
+/* ---------------------------------------------------------------------
+   el-table polish, applied globally so every page's table matches without
+   per-page :deep() overrides.
+   --------------------------------------------------------------------- */
+.el-table {
+  --el-table-header-bg-color: #f7f8fb;
+  --el-table-border-color: #eef0f4;
+  --el-table-row-hover-bg-color: #f5f8fe;
+}
+.el-table th.el-table__cell {
+  font-weight: 600;
+  color: #5a6478;
 }

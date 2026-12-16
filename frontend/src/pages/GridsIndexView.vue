@@ -26,10 +26,14 @@ onMounted(load);
 
 <template>
   <div v-loading="loading">
-    <h2>通用表格</h2>
-    <p class="hint">
-      黃色格可直接修改的資料表；每一頁的欄位規則都來自資料庫設定，不是寫死在程式裡。
-    </p>
+    <div class="page-header">
+      <div>
+        <h2>通用表格</h2>
+        <p class="page-hint">
+          黃色格可直接修改的資料表；每一頁的欄位規則都來自資料庫設定，不是寫死在程式裡。
+        </p>
+      </div>
+    </div>
 
     <el-alert
       v-if="errorMessage"
@@ -57,37 +61,36 @@ onMounted(load);
 </template>
 
 <style scoped>
-.hint {
-  color: #909399;
-  font-size: 13px;
-  margin: 4px 0 16px;
-}
 .grid-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: 12px;
-  max-width: 900px;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 14px;
 }
 .grid-card {
   display: block;
-  padding: 16px;
+  padding: 18px 20px;
   background: #fff;
-  border: 1px solid #e4e7ed;
-  border-radius: 6px;
+  border-radius: var(--app-card-radius);
+  box-shadow: var(--app-card-shadow);
+  border-left: 3px solid transparent;
   text-decoration: none;
   color: inherit;
-  transition: border-color 0.15s;
+  transition:
+    border-color 0.15s,
+    transform 0.15s;
 }
 .grid-card:hover {
-  border-color: #409eff;
+  border-left-color: var(--el-color-primary);
+  transform: translateY(-1px);
 }
 .grid-card-title {
   font-size: 15px;
-  font-weight: 500;
+  font-weight: 600;
+  color: #1a2433;
 }
 .grid-card-subtitle {
-  margin-top: 4px;
+  margin-top: 6px;
   font-size: 12px;
-  color: #909399;
+  color: #8a94a6;
 }
 </style>

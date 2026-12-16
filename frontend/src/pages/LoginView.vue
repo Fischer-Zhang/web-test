@@ -31,13 +31,18 @@ async function onSubmit(): Promise<void> {
 
 <template>
   <div class="login-page">
-    <el-card
-      class="login-card"
-      shadow="always"
-    >
-      <h1 class="login-title">
-        預設值參數主控台
-      </h1>
+    <div class="login-card">
+      <div class="login-brand">
+        <span class="login-mark">預</span>
+        <div>
+          <h1 class="login-title">
+            預設值參數主控台
+          </h1>
+          <p class="login-subtitle">
+            鋼種、公差、退火條件等製程參數管理
+          </p>
+        </div>
+      </div>
       <el-form
         label-position="top"
         @submit.prevent="onSubmit"
@@ -75,7 +80,7 @@ async function onSubmit(): Promise<void> {
           登入
         </el-button>
       </el-form>
-    </el-card>
+    </div>
   </div>
 </template>
 
@@ -85,16 +90,49 @@ async function onSubmit(): Promise<void> {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #f2f4f6;
+  background:
+    radial-gradient(circle at 20% 20%, rgba(46, 90, 172, 0.08), transparent 40%),
+    radial-gradient(circle at 80% 80%, rgba(46, 90, 172, 0.06), transparent 40%),
+    var(--app-bg);
 }
 .login-card {
-  width: 360px;
+  width: 380px;
+  background: #fff;
+  border-radius: var(--app-card-radius);
+  box-shadow:
+    0 2px 4px rgba(16, 24, 40, 0.04),
+    0 12px 32px rgba(16, 24, 40, 0.08);
+  padding: 32px 32px 28px;
+}
+.login-brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 28px;
+}
+.login-mark {
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  background: var(--el-color-primary);
+  color: #fff;
+  font-size: 18px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 .login-title {
-  margin: 0 0 24px;
-  font-size: 20px;
-  text-align: center;
-  color: #1f2d3d;
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  color: #1a2433;
+}
+.login-subtitle {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: #8a94a6;
 }
 .login-error {
   margin-bottom: 16px;

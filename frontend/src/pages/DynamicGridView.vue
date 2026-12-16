@@ -171,23 +171,23 @@ async function onDiscard(): Promise<void> {
 <template>
   <div v-loading="loading">
     <template v-if="schema">
-      <div class="toolbar">
+      <div class="page-header">
         <div>
           <h2>{{ schema.title }}</h2>
           <p
             v-if="schema.subtitle"
-            class="hint"
+            class="page-hint"
           >
             {{ schema.subtitle }}
           </p>
           <p
             v-else
-            class="hint"
+            class="page-hint"
           >
             黃色欄位可直接修改，* 為必填。新增列先填資料，按「儲存變更」才會真的寫入資料庫。
           </p>
         </div>
-        <div class="toolbar-actions">
+        <div class="page-actions">
           <el-button @click="addRow">
             新增一列
           </el-button>
@@ -256,107 +256,91 @@ async function onDiscard(): Promise<void> {
         </ul>
       </el-alert>
 
-      <el-table
-        :data="rows"
-        size="small"
-        border
-        max-height="640"
-        style="width: 100%"
-      >
-        <el-table-column
-          v-for="field in schema.fields"
-          :key="field.column_name"
-          :label="fieldLabel(field)"
-          min-width="130"
+      <div class="surface-card table-card">
+        <el-table
+          :data="rows"
+          size="small"
+          border
+          max-height="640"
+          style="width: 100%"
         >
-          <template #default="{ row }">
-            <template v-if="!isEditable(field, row)">
-              <span class="ro-cell">{{ displayValue(field, row) }}</span>
+          <el-table-column
+            v-for="field in schema.fields"
+            :key="field.column_name"
+            :label="fieldLabel(field)"
+            min-width="130"
+          >
+            <template #default="{ row }">
+              <template v-if="!isEditable(field, row)">
+                <span class="ro-cell">{{ displayValue(field, row) }}</span>
+              </template>
+              <el-select
+                v-else-if="field.data_type === 'A'"
+                v-model="row[field.column_name]"
+                size="small"
+              >
+                <el-option
+                  label="啟用"
+                  value="啟用"
+                />
+                <el-option
+                  label="停用"
+                  value="停用"
+                />
+              </el-select>
+              <el-select
+                v-else-if="field.list_values"
+                v-model="row[field.column_name]"
+                size="small"
+                clearable
+              >
+                <el-option
+                  v-for="v in field.list_values"
+                  :key="v"
+                  :label="v"
+                  :value="v"
+                />
+              </el-select>
+              <el-input
+                v-else
+                v-model="row[field.column_name]"
+                size="small"
+              />
             </template>
-            <el-select
-              v-else-if="field.data_type === 'A'"
-              v-model="row[field.column_name]"
-              size="small"
-            >
-              <el-option
-                label="啟用"
-                value="啟用"
-              />
-              <el-option
-                label="停用"
-                value="停用"
-              />
-            </el-select>
-            <el-select
-              v-else-if="field.list_values"
-              v-model="row[field.column_name]"
-              size="small"
-              clearable
-            >
-              <el-option
-                v-for="v in field.list_values"
-                :key="v"
-                :label="v"
-                :value="v"
-              />
-            </el-select>
-            <el-input
-              v-else
-              v-model="row[field.column_name]"
-              size="small"
-            />
-          </template>
-        </el-table-column>
-        <el-table-column
-          label=""
-          width="70"
-          fixed="right"
-        >
-          <template #default="{ row }">
-            <el-button
-              v-if="row._isNew"
-              link
-              type="danger"
-              size="small"
-              @click="removeNewRow(row)"
-            >
-              移除
-            </el-button>
-          </template>
-        </el-table-column>
-      </el-table>
+          </el-table-column>
+          <el-table-column
+            label=""
+            width="70"
+            fixed="right"
+          >
+            <template #default="{ row }">
+              <el-button
+                v-if="row._isNew"
+                link
+                type="danger"
+                size="small"
+                @click="removeNewRow(row)"
+              >
+                移除
+              </el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+      </div>
     </template>
   </div>
 </template>
 
 <style scoped>
-.toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: 12px;
-  gap: 16px;
-}
-.toolbar h2 {
-  margin: 0 0 4px;
-}
-.hint {
-  color: #909399;
-  font-size: 13px;
-  margin: 0;
-}
-.toolbar-actions {
-  display: flex;
-  gap: 8px;
-  flex-shrink: 0;
-  padding-top: 4px;
-}
 .save-alert {
   margin-bottom: 12px;
 }
 .save-alert ul {
   margin: 4px 0;
   padding-left: 20px;
+}
+.table-card {
+  padding: 16px;
 }
 .ro-cell {
   color: #606266;

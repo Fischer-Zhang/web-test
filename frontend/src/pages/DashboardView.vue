@@ -35,6 +35,15 @@ onMounted(load);
 
 <template>
   <div v-loading="loading">
+    <div class="page-header">
+      <div>
+        <h2>主控台</h2>
+        <p class="page-hint">
+          製程參數系統現況一覽，與 Excel 共用同一份資料庫。
+        </p>
+      </div>
+    </div>
+
     <el-alert
       v-if="errorMessage"
       :title="errorMessage"
@@ -44,60 +53,57 @@ onMounted(load);
       class="dash-error"
     />
 
-    <el-row
+    <div
       v-if="stats"
-      :gutter="16"
       class="stat-row"
     >
-      <el-col :span="4">
-        <el-card shadow="never">
-          <el-statistic
-            title="鋼種總數"
-            :value="stats.total_grades"
-          />
-        </el-card>
-      </el-col>
-      <el-col :span="4">
-        <el-card shadow="never">
-          <el-statistic
-            title="使用中鋼種"
-            :value="stats.active_grades"
-          />
-        </el-card>
-      </el-col>
-      <el-col :span="4">
-        <el-card shadow="never">
-          <el-statistic
-            title="公差尺寸段"
-            :value="stats.tolerance_segments"
-          />
-        </el-card>
-      </el-col>
-      <el-col :span="4">
-        <el-card shadow="never">
-          <el-statistic
-            title="今日修改筆數"
-            :value="stats.changes_today"
-          />
-        </el-card>
-      </el-col>
-      <el-col :span="6">
-        <el-card shadow="never">
-          <el-statistic
-            title="啟用退火條件"
-            :value="stats.active_anneal_conditions"
-          />
-        </el-card>
-      </el-col>
-    </el-row>
-
-    <el-card class="recent-card">
-      <template #header>
-        <div class="recent-header">
-          <span>最近修改</span>
-          <router-link to="/change-log">查看全部</router-link>
+      <div class="stat-tile">
+        <div class="stat-value">
+          {{ stats.total_grades }}
         </div>
-      </template>
+        <div class="stat-label">
+          鋼種總數
+        </div>
+      </div>
+      <div class="stat-tile accent-success">
+        <div class="stat-value">
+          {{ stats.active_grades }}
+        </div>
+        <div class="stat-label">
+          使用中鋼種
+        </div>
+      </div>
+      <div class="stat-tile">
+        <div class="stat-value">
+          {{ stats.tolerance_segments }}
+        </div>
+        <div class="stat-label">
+          公差尺寸段
+        </div>
+      </div>
+      <div class="stat-tile accent-warning">
+        <div class="stat-value">
+          {{ stats.changes_today }}
+        </div>
+        <div class="stat-label">
+          今日修改筆數
+        </div>
+      </div>
+      <div class="stat-tile accent-success">
+        <div class="stat-value">
+          {{ stats.active_anneal_conditions }}
+        </div>
+        <div class="stat-label">
+          啟用退火條件
+        </div>
+      </div>
+    </div>
+
+    <div class="surface-card recent-card">
+      <div class="recent-header">
+        <span class="recent-title">最近修改</span>
+        <router-link to="/change-log">查看全部</router-link>
+      </div>
       <el-table
         :data="recentChanges"
         size="small"
@@ -136,7 +142,7 @@ onMounted(load);
           label="變更內容"
         />
       </el-table>
-    </el-card>
+    </div>
   </div>
 </template>
 
@@ -145,7 +151,34 @@ onMounted(load);
   margin-bottom: 16px;
 }
 .stat-row {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 16px;
   margin-bottom: 24px;
+}
+.stat-tile {
+  background: #fff;
+  border-radius: var(--app-card-radius);
+  box-shadow: var(--app-card-shadow);
+  padding: 18px 20px;
+  border-left: 3px solid var(--el-color-primary-light-5);
+}
+.stat-tile.accent-success {
+  border-left-color: var(--el-color-success);
+}
+.stat-tile.accent-warning {
+  border-left-color: var(--el-color-warning);
+}
+.stat-value {
+  font-size: 28px;
+  font-weight: 700;
+  color: #1a2433;
+  line-height: 1.2;
+}
+.stat-label {
+  margin-top: 6px;
+  font-size: 13px;
+  color: #8a94a6;
 }
 .recent-card {
   max-width: 1000px;
@@ -154,5 +187,11 @@ onMounted(load);
   display: flex;
   justify-content: space-between;
   align-items: center;
+  margin-bottom: 14px;
+}
+.recent-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: #1a2433;
 }
 </style>

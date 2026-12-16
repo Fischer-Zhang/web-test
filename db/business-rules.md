@@ -164,3 +164,12 @@ FLUSH PRIVILEGES;
   - **怎麼修的**：在設定完 `segment.updated_by = acting_user` 之後，額外呼叫 `sqlalchemy.orm.attributes.flag_modified(segment, "updated_by")`，強制 SQLAlchemy 把這個屬性當成「真的被動過」，不管新舊值是否相同，這樣這一列一定會被排進 UPDATE、`version_id_col` 的遞增也一定會觸發。`app/services/steel_grades.py` 的 `update_steel_grade()` 有一模一樣的手法（同一招 `grade.updated_by = acting_user`），所以也補上了同一行修正，並新增一個專門測「只改化學成分、使用者身分跟建立時相同」的回歸測試（`test_composition_only_change_still_bumps_version`）鎖住這個情境。
 - **公差值驗證**（第 9 節）：0–10、最多 3 位小數，實作在 `_validate_values()`；`process_state` 限制在固定的 3 個值（`冷抽中間品`／`輕冷抽中間品`／`冷抽最終品`，走 `GET /api/lookups/process-states`，不是 DISTINCT 查詢也不是使用者可自訂——這 3 個值是業務邏輯本身固定的，跟第 2 節的下拉清單性質不同）。
 - **對抗性審查後補的三處防呆**（commit 歷史裡看得到）：(1) `code`/`shape`/`shape_param`（VARCHAR(16)）跟 `size_gt`/`size_le`（DECIMAL(7,2)）原本沒有長度/精度檢查，超過範圍的值會在 `db.flush()` 時丟一個沒被接住的 `DataError`（500）而不是乾淨的 422——補在 `_validate_text_field()`/`_validate_size()`。(2) 同一批次裡如果出現兩筆相同 `id`，原本兩筆都會各自通過版本比對、各自排進 `to_update`，第二筆的 `_diff_and_apply()` 會悄悄蓋掉第一筆的結果（不是報錯，是靜默合併成一筆）——補在 `save_tolerances()` 用 `seen_ids` 擋掉。(3) 前端 `ToleranceView.vue` 如果使用者只填一格公差的 `(-)` 或 `(+)` 其中一邊，`buildValues()` 原本會整組悄悄丟掉不送出，使用者會以為存了但其實沒存、也沒有任何錯誤提示——補在 `onSave()` 存檔前先掃一次 `findHalfFilledCellErrors()`，擋在送出 API 之前。
+
+## 14. 併爐分組、退火規範報表（Phase 6 已實作，`backend/app/services/furnace.py`／`anneal_report.py`）
+
+兩個都是**唯讀**的計算/報表功能，沒有存檔路徑，所以沒有並發控制要處理，是目前為止最單純的一個 phase。
+
+- **併爐分組演算法**（第 7 節）照原樣移植：先依時數分群（和該群「最短時數」的差，不是和前一筆的差），群內再依溫度分群（和該組「最低溫」的差），最後依「最低溫、最短時數」排序成最終的分組清單。用 dev_seed 的 3 筆資料（TEST-1008 720℃/6h、TEST-1010 727℃/8h、客製 700℃/8h）手算過一次預期結果，再跑程式比對，完全一致才算過關。
+- **分組數上限**：第 7 節原文只說「分組數不能超過可顯示的欄數上限，超過要請使用者放寬容許範圍」，沒有具體數字（VBA 原始碼沒有重新核對），所以這裡**沒有硬編碼任何猜測的上限值**——`max_groups` 做成 API 的選填參數，使用者（或前端）自己決定要不要設上限；真的設了又超過，後端一樣是整段報錯，不會靜默截斷分組結果。
+- `anneal_preset_custom` 這兩個服務都是用 `text()` 原生 SQL 讀，不是 ORM model——因為它是通用表格引擎本來就在管的表（`grid_code=anneal_cus`），混合式 ORM 策略下這種表維持用 Core 讀，不另外建一份平行的 ORM 映射。
+- **對抗性審查補的防呆**：`hour_tolerance`/`temp_tolerance`/`max_groups` 原本沒有下限檢查，直接打 API（繞過前端 `el-input-number` 的 `:min="0"`）送負的容許範圍會得到一個「每筆都自成一組」的詭異結果而不是清楚的錯誤——補上 FastAPI `Query(..., ge=0)`／`ge=1`。

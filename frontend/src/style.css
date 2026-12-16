@@ -94,3 +94,22 @@ body {
   font-weight: 600;
   color: #5a6478;
 }
+
+/* ---------------------------------------------------------------------
+   Printing a report page (see AnnealReportView.vue's 列印 button): hide
+   navigation chrome and page-level action buttons, keep only the actual
+   report content.
+   --------------------------------------------------------------------- */
+@media print {
+  .app-header,
+  .page-actions {
+    display: none !important;
+  }
+  body,
+  .app-shell {
+    background: #fff !important;
+  }
+  .surface-card {
+    box-shadow: none !important;
+  }
+}

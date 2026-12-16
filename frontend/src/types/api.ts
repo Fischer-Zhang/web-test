@@ -223,3 +223,60 @@ export interface ToleranceErrorDetail {
   conflicts?: string[];
   duplicates?: string[];
 }
+
+export interface FurnaceGroupItem {
+  source: string;
+  label: string;
+  temp: number;
+  hours: number;
+}
+
+export interface FurnaceGroup {
+  temp_min: number;
+  temp_max: number;
+  hours_min: number;
+  hours_max: number;
+  count: number;
+  items: FurnaceGroupItem[];
+}
+
+export interface FurnaceGroupResponse {
+  hour_tolerance: number;
+  temp_tolerance: number;
+  groups: FurnaceGroup[];
+}
+
+export interface StandardAnnealRow {
+  grade_name: string;
+  standard: string;
+  category: string;
+  hold_temp: number;
+  hold_hours: number | null;
+  heat_rate: number;
+  heat_hours: number | null;
+  cool_rate: number;
+  cool_to_temp: number;
+  cool_hours: number | null;
+  hrb_min: number | null;
+  hrb_max: number | null;
+  hrb_center: number | null;
+}
+
+export interface CustomAnnealRow {
+  customer_product: string;
+  model_category: string;
+  steel_grade: string;
+  size_min_mm: number | null;
+  size_max_mm: number;
+  anneal_pass_no: number;
+  soak_temp: number;
+  soak_hours: number;
+  hardness_min: number;
+  hardness_max: number;
+  hardness_target: number | null;
+}
+
+export interface AnnealReportResponse {
+  standard: StandardAnnealRow[];
+  custom: CustomAnnealRow[];
+}

@@ -38,6 +38,16 @@ const router = createRouter({
           component: () => import("@/pages/ToleranceView.vue"),
         },
         {
+          path: "furnace-groups",
+          name: "furnace-groups",
+          component: () => import("@/pages/FurnaceGroupingView.vue"),
+        },
+        {
+          path: "anneal-report",
+          name: "anneal-report",
+          component: () => import("@/pages/AnnealReportView.vue"),
+        },
+        {
           path: "change-log",
           name: "change-log",
           component: () => import("@/pages/ChangeLogView.vue"),

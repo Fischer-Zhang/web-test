@@ -12,6 +12,8 @@ const NAV_ITEMS = [
   { to: "/overview", label: "總覽", exact: false },
   { to: "/steel-grades", label: "鋼種清單", exact: false },
   { to: "/tolerances", label: "公差清單", exact: false },
+  { to: "/furnace-groups", label: "併爐分組", exact: false },
+  { to: "/anneal-report", label: "退火規範", exact: false },
   { to: "/change-log", label: "修改紀錄", exact: false },
   { to: "/grids", label: "通用表格", exact: false },
 ];

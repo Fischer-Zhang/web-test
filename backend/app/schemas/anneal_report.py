@@ -1,0 +1,38 @@
+from __future__ import annotations
+
+from pydantic import BaseModel
+
+
+class StandardAnnealRow(BaseModel):
+    grade_name: str
+    standard: str
+    category: str
+    hold_temp: int
+    hold_hours: float | None
+    heat_rate: int
+    heat_hours: float | None
+    cool_rate: int
+    cool_to_temp: int
+    cool_hours: float | None
+    hrb_min: float | None
+    hrb_max: float | None
+    hrb_center: float | None
+
+
+class CustomAnnealRow(BaseModel):
+    customer_product: str
+    model_category: str
+    steel_grade: str
+    size_min_mm: float | None
+    size_max_mm: float
+    anneal_pass_no: int
+    soak_temp: float
+    soak_hours: float
+    hardness_min: float
+    hardness_max: float
+    hardness_target: float | None
+
+
+class AnnealReportResponse(BaseModel):
+    standard: list[StandardAnnealRow]
+    custom: list[CustomAnnealRow]

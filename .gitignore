@@ -40,3 +40,6 @@ frontend/src/components.d.ts
 
 # --- local dev data ---
 docker/mysql-data/
+
+# --- internal-only, not for the public repo ---
+docs/governance.md

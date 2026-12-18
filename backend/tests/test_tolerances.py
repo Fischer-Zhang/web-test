@@ -1,6 +1,13 @@
 from __future__ import annotations
 
+import threading
 from uuid import uuid4
+
+from sqlalchemy import text
+
+from app.db.session import SessionLocal
+from app.schemas.tolerance import ToleranceSegmentSaveItem, ToleranceValuePayload
+from app.services.tolerances import ToleranceConflictError, ToleranceValidationError, save_tolerances
 
 CSRF_HEADERS = {"X-Requested-With": "web"}
 
@@ -283,3 +290,310 @@ def test_duplicate_id_in_same_batch_is_rejected(editor_client, legacy_db):
     seg_after = next(s for s in editor_client.get("/api/tolerances").json() if s["code"] == code)
     assert seg_after["version"] == seg["version"]
     assert create_resp.status_code == 200
+
+
+# ---------------------------------------------------------------------------
+# Range overlap + "insert a split point" (see the module docstring of
+# app/services/tolerances.py). Every test below uses its own unique shape, so
+# it forms its own (shape, shape_param) group and can't be disturbed by -- or
+# disturb -- the seed data or another test.
+# ---------------------------------------------------------------------------
+
+_STATES = ("冷抽中間品", "輕冷抽中間品", "冷抽最終品")
+
+
+def _put(client, *segments: dict):
+    return client.put("/api/tolerances", json={"segments": list(segments)}, headers=CSRF_HEADERS)
+
+
+def _find(client, code: str) -> dict:
+    return next(s for s in client.get("/api/tolerances").json() if s["code"] == code)
+
+
+def _exists(client, code: str) -> bool:
+    return any(s["code"] == code for s in client.get("/api/tolerances").json())
+
+
+def _edit_of(seg: dict, **changes) -> dict:
+    """The payload the front end sends for an existing segment: its current
+    state (id + version included) with `changes` applied on top."""
+    payload = {
+        "id": seg["id"],
+        "version": seg["version"],
+        "code": seg["code"],
+        "shape": seg["shape"],
+        "shape_param": seg["shape_param"],
+        "size_gt": seg["size_gt"],
+        "size_le": seg["size_le"],
+        "values": seg["values"],
+    }
+    payload.update(changes)
+    return payload
+
+
+def _insert_raw_segment(db, code: str, shape: str, size_gt: float, size_le: float) -> None:
+    """Straight into the table, bypassing the API -- how overlapping rows that
+    pre-date the overlap check (or were written by the Excel side) would look."""
+    db.execute(
+        text(
+            "INSERT INTO tolerance_segments"
+            " (code, shape, shape_param, size_gt, size_le, created_by, updated_by)"
+            " VALUES (:code, :shape, '測試參數', :gt, :le, 'test', 'test')"
+        ),
+        {"code": code, "shape": shape, "gt": size_gt, "le": size_le},
+    )
+    db.execute(
+        text(
+            "INSERT INTO tolerance_values (segment_id, process_state, tol_minus, tol_plus)"
+            " SELECT id, '冷抽中間品', 0.05, 0.05 FROM tolerance_segments WHERE code = :code"
+        ),
+        {"code": code},
+    )
+
+
+def test_new_segment_overlapping_an_existing_one_is_rejected(editor_client, legacy_db):
+    _, cleanup = legacy_db
+    code_a, code_b = _unique_code("TOL-A"), _unique_code("TOL-B")
+    _register_cleanup(cleanup, code_a, code_b)
+    shape = _unique_code("SHAPE")
+
+    assert _put(editor_client, _segment_payload(code_a, shape, 0, 3, 0.05)).status_code == 200
+
+    # (1, 4] starts inside (0, 3]. Its lower bound differs, so the table's own
+    # UNIQUE (shape, shape_param, size_gt) key would have let it straight in.
+    resp = _put(editor_client, _segment_payload(code_b, shape, 1, 4, 0.05))
+    assert resp.status_code == 422
+    errors = resp.json()["detail"]["errors"]
+    assert any(code_b in e and code_a in e and "重疊" in e for e in errors), errors
+    assert not _exists(editor_client, code_b)
+
+
+def test_adjacent_ranges_and_other_groups_are_not_overlaps(editor_client, legacy_db):
+    _, cleanup = legacy_db
+    codes = [_unique_code("TOL") for _ in range(4)]
+    _register_cleanup(cleanup, *codes)
+    shape, other_shape = _unique_code("SHAPE"), _unique_code("SHAPE")
+
+    other_param = _segment_payload(codes[3], shape, 0, 3, 0.05)
+    other_param["shape_param"] = "另一個參數"
+    resp = _put(
+        editor_client,
+        _segment_payload(codes[0], shape, 0, 3, 0.05),
+        # (3, 6] only touches (0, 3] at the shared boundary: ranges are
+        # (size_gt, size_le], so 3 belongs to the first segment alone.
+        _segment_payload(codes[1], shape, 3, 6, 0.05),
+        # Same range, different shape / different param => different group.
+        _segment_payload(codes[2], other_shape, 0, 3, 0.05),
+        other_param,
+    )
+    assert resp.status_code == 200, resp.json()
+    assert resp.json() == {"inserted": 4, "updated": 0}
+
+
+def test_two_new_segments_overlapping_each_other_in_one_batch_are_rejected(editor_client, legacy_db):
+    _, cleanup = legacy_db
+    code_a, code_b = _unique_code("TOL-A"), _unique_code("TOL-B")
+    _register_cleanup(cleanup, code_a, code_b)
+    shape = _unique_code("SHAPE")
+
+    resp = _put(
+        editor_client,
+        _segment_payload(code_a, shape, 0, 3, 0.05),
+        _segment_payload(code_b, shape, 2, 5, 0.05),
+    )
+    assert resp.status_code == 422
+    errors = resp.json()["detail"]["errors"]
+    assert len(errors) == 1, errors  # the pair is reported once, not once per side
+    assert code_a in errors[0] and code_b in errors[0]
+    assert not _exists(editor_client, code_a) and not _exists(editor_client, code_b)
+
+
+def test_extending_a_range_into_its_neighbour_is_rejected_and_changes_nothing(editor_client, legacy_db):
+    _, cleanup = legacy_db
+    code_a, code_b = _unique_code("TOL-A"), _unique_code("TOL-B")
+    _register_cleanup(cleanup, code_a, code_b)
+    shape = _unique_code("SHAPE")
+    assert (
+        _put(
+            editor_client,
+            _segment_payload(code_a, shape, 0, 3, 0.05),
+            _segment_payload(code_b, shape, 3, 6, 0.07),
+        ).status_code
+        == 200
+    )
+    seg_a = _find(editor_client, code_a)
+
+    resp = _put(editor_client, _edit_of(seg_a, size_le=4))
+    assert resp.status_code == 422
+    assert any(code_a in e and code_b in e and "重疊" in e for e in resp.json()["detail"]["errors"])
+
+    after = _find(editor_client, code_a)
+    assert after["size_le"] == 3 and after["version"] == seg_a["version"]
+
+
+def test_splitting_a_segment_is_one_atomic_batch(editor_client, legacy_db):
+    """What the "insert a split point" dialog sends: the existing segment
+    shrinks to the lower half (same id, current version), and one new segment
+    carries the upper half with the same tolerance values. Neighbours are
+    untouched."""
+    _, cleanup = legacy_db
+    code_a, code_b, code_new = _unique_code("TOL-A"), _unique_code("TOL-B"), _unique_code("TOL-N")
+    _register_cleanup(cleanup, code_a, code_b, code_new)
+    shape = _unique_code("SHAPE")
+
+    seg_a_payload = _segment_payload(code_a, shape, 0, 3, 0.05)
+    seg_a_payload["values"] = [
+        {"process_state": "冷抽中間品", "tol_minus": 0.0, "tol_plus": 0.1},
+        {"process_state": "冷抽最終品", "tol_minus": 0.03, "tol_plus": 0.0},
+        {"process_state": "輕冷抽中間品", "tol_minus": 0.025, "tol_plus": 0.05},
+    ]
+    assert _put(editor_client, seg_a_payload, _segment_payload(code_b, shape, 3, 6, 0.07)).status_code == 200
+    seg_a, seg_b = _find(editor_client, code_a), _find(editor_client, code_b)
+
+    new_payload = _segment_payload(code_new, shape, 1.5, 3, 0.0)
+    new_payload["values"] = seg_a["values"]  # copied from the segment being cut
+    resp = _put(editor_client, _edit_of(seg_a, size_le=1.5), new_payload)
+    assert resp.status_code == 200, resp.json()
+    assert resp.json() == {"inserted": 1, "updated": 1}
+
+    lower, upper, untouched = (_find(editor_client, c) for c in (code_a, code_new, code_b))
+    assert (lower["size_gt"], lower["size_le"]) == (0, 1.5)
+    assert (upper["size_gt"], upper["size_le"]) == (1.5, 3)
+    assert lower["version"] == seg_a["version"] + 1  # the cut segment's lock moved on
+    assert upper["version"] == 1
+    assert untouched["version"] == seg_b["version"]
+    assert (untouched["size_gt"], untouched["size_le"]) == (3, 6)
+
+    def by_state(seg: dict) -> dict:
+        return {v["process_state"]: (v["tol_minus"], v["tol_plus"]) for v in seg["values"]}
+
+    assert set(by_state(upper)) == set(_STATES)
+    assert by_state(upper) == by_state(lower) == by_state(seg_a)
+
+    log = editor_client.get("/api/change-log", params={"table_name": "tolerance_segments"}).json()["items"]
+    notes_a = [i["change_note"] for i in log if i["record_key"] == code_a and i["action_type"] == "修改"]
+    notes_new = [i["change_note"] for i in log if i["record_key"] == code_new]
+    assert any("尺寸上界" in n and "1.5" in n for n in notes_a), notes_a
+    assert any("新增公差段" in n for n in notes_new), notes_new
+
+
+def test_split_batch_with_a_stale_segment_writes_nothing(editor_client, legacy_db):
+    _, cleanup = legacy_db
+    code_a, code_new = _unique_code("TOL-A"), _unique_code("TOL-N")
+    _register_cleanup(cleanup, code_a, code_new)
+    shape = _unique_code("SHAPE")
+    assert _put(editor_client, _segment_payload(code_a, shape, 0, 3, 0.05)).status_code == 200
+    seg_a = _find(editor_client, code_a)
+
+    # Someone else edits segment A's values first, so A moves to version 2.
+    other_users_values = [{"process_state": "冷抽中間品", "tol_minus": 0.09, "tol_plus": 0.09}]
+    bump = _put(editor_client, _edit_of(seg_a, values=other_users_values))
+    assert bump.status_code == 200
+
+    # The split was prepared against version 1 -> must be refused as a whole.
+    resp = _put(
+        editor_client,
+        _edit_of(seg_a, size_le=1.5),
+        _segment_payload(code_new, shape, 1.5, 3, 0.05),
+    )
+    assert resp.status_code == 409
+    assert resp.json()["detail"]["conflicts"] == [code_a]
+
+    assert not _exists(editor_client, code_new)
+    after = _find(editor_client, code_a)
+    assert after["size_le"] == 3 and after["version"] == seg_a["version"] + 1
+
+
+def test_pre_existing_overlap_does_not_block_a_value_only_edit(editor_client, legacy_db):
+    db, cleanup = legacy_db
+    code_a, code_b = _unique_code("TOL-A"), _unique_code("TOL-B")
+    _register_cleanup(cleanup, code_a, code_b)
+    shape = _unique_code("SHAPE")
+    _insert_raw_segment(db, code_a, shape, 0, 3)
+    _insert_raw_segment(db, code_b, shape, 1, 4)  # overlaps A, but it's already in the data
+    db.commit()
+
+    seg_a, seg_b = _find(editor_client, code_a), _find(editor_client, code_b)
+    new_values = [{"process_state": "冷抽中間品", "tol_minus": 0.09, "tol_plus": 0.09}]
+    resp = _put(editor_client, _edit_of(seg_a, values=new_values))
+    assert resp.status_code == 200, resp.json()
+    assert resp.json() == {"inserted": 0, "updated": 1}
+
+    # ...but moving a range so that it still overlaps its neighbour is refused.
+    resp = _put(editor_client, _edit_of(seg_b, size_le=5))
+    assert resp.status_code == 422
+    assert any("重疊" in e for e in resp.json()["detail"]["errors"])
+
+
+def _race_two_saves(
+    shape: str,
+    codes: tuple[str, str],
+    spans: tuple[tuple[float, float], tuple[float, float]],
+) -> dict[str, str]:
+    """Two saves, each adding one segment to the same group, released at the
+    same instant. Returns each one's outcome."""
+    barrier = threading.Barrier(2)
+    outcomes: dict[str, str] = {}
+
+    def attempt(name: str, code: str, size_gt: float, size_le: float) -> None:
+        item = ToleranceSegmentSaveItem(
+            code=code,
+            shape=shape,
+            shape_param="測試參數",
+            size_gt=size_gt,
+            size_le=size_le,
+            values=[ToleranceValuePayload(process_state="冷抽中間品", tol_minus=0.05, tol_plus=0.05)],
+        )
+        with SessionLocal() as db:
+            barrier.wait(timeout=5)
+            try:
+                save_tolerances(db, [item], acting_user=name)
+                outcomes[name] = "saved"
+            except ToleranceValidationError:
+                outcomes[name] = "overlap"
+            except ToleranceConflictError:
+                outcomes[name] = "conflict"
+            except Exception as exc:  # surfaced by the assertions below
+                outcomes[name] = f"unexpected: {exc!r}"
+
+    threads = [
+        threading.Thread(target=attempt, args=("one", codes[0], *spans[0])),
+        threading.Thread(target=attempt, args=("two", codes[1], *spans[1])),
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=20)
+    assert not any(t.is_alive() for t in threads), "a save hung"
+    return outcomes
+
+
+def test_concurrent_saves_cannot_both_add_overlapping_ranges_to_one_group(legacy_db):
+    """Each save's range is fine against what is already stored; the two only
+    overlap *each other*, and neither can see the other's uncommitted row
+    through an ordinary read. Exactly one may commit. Depending on timing the
+    loser either runs its check after the winner committed (clean overlap
+    error) or the two end up waiting on each other and InnoDB aborts one as a
+    deadlock victim (reported as a 409) -- both are fine, committing both is
+    not. Run with and without an existing row in the group, since an empty
+    group is locked differently (gap locks only).
+    """
+    db, cleanup = legacy_db
+    for with_existing_row in (True, True, True, False, False, False):
+        shape = _unique_code("SHAPE")
+        anchor, code_one, code_two = _unique_code("ANC"), _unique_code("R1"), _unique_code("R2")
+        _register_cleanup(cleanup, anchor, code_one, code_two)
+        if with_existing_row:
+            _insert_raw_segment(db, anchor, shape, 100, 200)
+            db.commit()
+
+        outcomes = _race_two_saves(shape, (code_one, code_two), ((0, 3), (2, 5)))
+        assert sorted(outcomes.values()).count("saved") == 1, outcomes
+        assert set(outcomes.values()) <= {"saved", "overlap", "conflict"}, outcomes
+
+        stored = db.execute(
+            text("SELECT code FROM tolerance_segments WHERE shape = :s AND code IN (:a, :b)"),
+            {"s": shape, "a": code_one, "b": code_two},
+        ).all()
+        db.commit()  # end this read's snapshot so the next round sees fresh data
+        assert len(stored) == 1, f"both overlapping segments were committed: {stored}"

@@ -15,14 +15,37 @@ SQLAlchemy's version_id_col raises on an actual UPDATE-time mismatch --
 that exception is still caught as a narrow-race-window safety net, but
 pre-checking is what lets the error response list every conflicting
 segment, not just whichever one SQLAlchemy's flush happened to hit first.
+
+Range overlap: ranges are (size_gt, size_le], so (0, 3] and (3, 6] are
+adjacent, not overlapping. The table's only range-related constraint,
+uk_segment (shape, shape_param, size_gt), just stops two segments of one
+(shape, shape_param) group sharing a *lower bound* -- (0, 3] and (1, 4]
+used to save fine side by side. A save now also rejects any segment it
+inserts, or whose shape/param/size range it changes, if afterwards that
+range overlaps another segment of the same group (see
+_find_range_overlaps). Value-only edits are deliberately not checked, so
+overlapping rows that already exist in the data never block an unrelated
+edit. This is what makes the front end's "insert a split point" (one
+existing segment shrinks, one new segment fills the rest) safe to express
+as an ordinary batch save.
+
+Two saves that each add a range to the same group and overlap only *each
+other* can't both commit: the overlap check is a locking read (SELECT ...
+FOR UPDATE), which is a current read that waits on the other save's
+uncommitted row instead of reading around it. Whichever save checks second
+either sees the first one's committed rows and fails with the overlap error,
+or the two end up waiting on each other and InnoDB aborts one as a deadlock
+victim, which _lock_failures_as_conflict reports as an ordinary 409.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from decimal import Decimal
 
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session, attributes
 from sqlalchemy.orm.exc import StaleDataError
 
@@ -176,6 +199,78 @@ def _diff_and_apply(segment: ToleranceSegment, item: ToleranceSegmentSaveItem) -
     return notes
 
 
+# MySQL error numbers for "this transaction lost a lock fight": 1205 = lock
+# wait timeout, 1213 = chosen as the deadlock victim. Either way nothing from
+# this save was written.
+_LOCK_ERROR_CODES = {1205, 1213}
+_LOCK_BUSY_MESSAGE = "(同一組公差段正有其他人在存檔，整批未儲存，請重新整理後再試)"
+
+
+@contextmanager
+def _lock_failures_as_conflict(db: Session) -> Iterator[None]:
+    """Report "lost a lock fight" (e.g. two saves into the same group waiting
+    on each other's uncommitted rows) as the same clean 409 as every other
+    concurrent-edit conflict, instead of letting it surface as a 500."""
+    try:
+        yield
+    except OperationalError as exc:
+        args = getattr(exc.orig, "args", ())
+        if args and args[0] in _LOCK_ERROR_CODES:
+            db.rollback()
+            raise ToleranceConflictError([_LOCK_BUSY_MESSAGE], []) from None
+        raise
+
+
+def _fmt_size(value: Decimal) -> str:
+    return format(value.quantize(Decimal("0.01")), "f")
+
+
+def _find_range_overlaps(db: Session, segments: list[ToleranceSegment]) -> list[str]:
+    """Error messages for every segment in `segments` (already flushed, so it
+    has an id and its final range) whose range overlaps another segment of
+    the same (shape, shape_param) group.
+
+    Two ranges (a, b] and (c, d] overlap exactly when a < d and c < b, so
+    adjacent ranges such as (0, 3] and (3, 6] don't. Each query is a locking
+    read, not a plain SELECT: a plain SELECT reads this transaction's
+    snapshot, which can't see a row another save has since committed, nor
+    wait for one it hasn't committed yet -- either way two concurrent saves
+    could each pass the check and then both commit. Each pair is reported
+    once even when both of its segments were touched.
+    """
+    errors: list[str] = []
+    reported: set[frozenset[int]] = set()
+    for seg in segments:
+        stmt = (
+            select(
+                ToleranceSegment.id,
+                ToleranceSegment.code,
+                ToleranceSegment.size_gt,
+                ToleranceSegment.size_le,
+            )
+            .where(
+                ToleranceSegment.shape == seg.shape,
+                ToleranceSegment.shape_param == seg.shape_param,
+                ToleranceSegment.id != seg.id,
+                ToleranceSegment.size_gt < seg.size_le,
+                ToleranceSegment.size_le > seg.size_gt,
+            )
+            .order_by(ToleranceSegment.size_gt)
+            .with_for_update()
+        )
+        for other_id, other_code, other_gt, other_le in db.execute(stmt):
+            pair = frozenset((seg.id, other_id))
+            if pair in reported:
+                continue
+            reported.add(pair)
+            errors.append(
+                f"‧{seg.code}：尺寸範圍 {_fmt_size(seg.size_gt)}–{_fmt_size(seg.size_le)} "
+                f"與同組（{seg.shape}／{seg.shape_param}）的 {other_code}"
+                f"（{_fmt_size(other_gt)}–{_fmt_size(other_le)}）重疊"
+            )
+    return errors
+
+
 def save_tolerances(
     db: Session, segments: list[ToleranceSegmentSaveItem], *, acting_user: str
 ) -> dict[str, int]:
@@ -184,6 +279,9 @@ def save_tolerances(
     to_insert: list[ToleranceSegmentSaveItem] = []
     to_update: list[tuple[ToleranceSegment, ToleranceSegmentSaveItem]] = []
     seen_ids: set[int] = set()
+    # Ids of the to_update segments whose shape/param/size range changes (as
+    # opposed to code or values only) -- only those need the overlap check.
+    range_changed_ids: set[int] = set()
 
     for idx, item in enumerate(segments):
         who = f"第 {idx + 1} 段" + ("（新增）" if item.id is None else "")
@@ -214,16 +312,17 @@ def save_tolerances(
             conflicts.append(segment.code)
             continue
 
-        changed = (
-            segment.code != item.code
-            or segment.shape != item.shape
+        range_changed = (
+            segment.shape != item.shape
             or segment.shape_param != item.shape_param
             or not _num_equal(segment.size_gt, item.size_gt)
             or not _num_equal(segment.size_le, item.size_le)
-            or _values_changed(segment.values, item.values)
         )
+        changed = range_changed or segment.code != item.code or _values_changed(segment.values, item.values)
         if changed:
             to_update.append((segment, item))
+            if range_changed:
+                range_changed_ids.add(segment.id)
 
     if errors:
         raise ToleranceValidationError(errors)
@@ -251,6 +350,7 @@ def save_tolerances(
             for note in notes:
                 log_rows.append(("修改", segment.code, note))
 
+    new_segments: list[ToleranceSegment] = []
     for item in to_insert:
         segment = ToleranceSegment(
             code=item.code,
@@ -268,16 +368,26 @@ def save_tolerances(
             for v in item.values
         ]
         db.add(segment)
+        new_segments.append(segment)
         log_rows.append(("新增", item.code, "新增公差段"))
 
-    try:
-        db.flush()
-    except StaleDataError:
+    with _lock_failures_as_conflict(db):
+        try:
+            db.flush()
+        except StaleDataError:
+            db.rollback()
+            raise ToleranceConflictError(["(有公差段在存檔當下被其他人修改，整批未儲存)"], []) from None
+        except IntegrityError:
+            db.rollback()
+            raise ToleranceConflictError([], ["(代碼或形狀/參數/尺寸範圍與既有資料重複)"]) from None
+
+        # The overlap check needs the final ranges (flushed, so it also sees
+        # the other segments of this same batch) and a locking read.
+        range_touched = [seg for seg, _ in to_update if seg.id in range_changed_ids] + new_segments
+        overlaps = _find_range_overlaps(db, range_touched)
+    if overlaps:
         db.rollback()
-        raise ToleranceConflictError(["(有公差段在存檔當下被其他人修改，整批未儲存)"], []) from None
-    except IntegrityError:
-        db.rollback()
-        raise ToleranceConflictError([], ["(代碼或形狀/參數/尺寸範圍與既有資料重複)"]) from None
+        raise ToleranceValidationError(overlaps)
 
     for action, code, note in log_rows:
         write_log(

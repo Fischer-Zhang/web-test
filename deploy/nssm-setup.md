@@ -22,8 +22,14 @@ cd backend
 python -m venv .venv
 .\.venv\Scripts\pip.exe install -r requirements.txt
 copy .env.example .env
-notepad .env   # 填真正的 DB_PASSWORD（webapp_svc 帳號密碼）、JWT_SECRET（隨機字串）、COOKIE_SECURE=true
+notepad .env
 ```
+`.env.example` 複製過來的內容，這四行一定要改，不是只改密碼：
+- `DB_PORT=3307` → **改成 `3306`**（這是本機開發用容器的 port，正式 MySQL 是標準的 `3306`；漏改這行會在下一步 migration 連線失敗，錯誤訊息長得像網路/防火牆問題，其實是連錯 port，第一次正式部署就踩到這個坑）
+- `DB_PASSWORD=devpass` → 改成真正的 `webapp_svc` 密碼（下一步才會建這個帳號，先想好、記下來）
+- `JWT_SECRET=change-me-in-.env` → 改成一組隨機字串
+- `COOKIE_SECURE=false` → 改成 `true`
+
 `.env` 不在版控裡（`.gitignore` 排除），`git reset --hard`（deploy.ps1 會做）不會動到它。
 
 ## 4. 資料庫：建立 `webapp_svc` 帳號

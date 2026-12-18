@@ -177,6 +177,25 @@ FLUSH PRIVILEGES;
 - **公差值驗證**（第 9 節）：0–10、最多 3 位小數，實作在 `_validate_values()`；`process_state` 限制在固定的 3 個值（`冷抽中間品`／`輕冷抽中間品`／`冷抽最終品`，走 `GET /api/lookups/process-states`，不是 DISTINCT 查詢也不是使用者可自訂——這 3 個值是業務邏輯本身固定的，跟第 2 節的下拉清單性質不同）。
 - **對抗性審查後補的三處防呆**（commit 歷史裡看得到）：(1) `code`/`shape`/`shape_param`（VARCHAR(16)）跟 `size_gt`/`size_le`（DECIMAL(7,2)）原本沒有長度/精度檢查，超過範圍的值會在 `db.flush()` 時丟一個沒被接住的 `DataError`（500）而不是乾淨的 422——補在 `_validate_text_field()`/`_validate_size()`。(2) 同一批次裡如果出現兩筆相同 `id`，原本兩筆都會各自通過版本比對、各自排進 `to_update`，第二筆的 `_diff_and_apply()` 會悄悄蓋掉第一筆的結果（不是報錯，是靜默合併成一筆）——補在 `save_tolerances()` 用 `seen_ids` 擋掉。(3) 前端 `ToleranceView.vue` 如果使用者只填一格公差的 `(-)` 或 `(+)` 其中一邊，`buildValues()` 原本會整組悄悄丟掉不送出，使用者會以為存了但其實沒存、也沒有任何錯誤提示——補在 `onSave()` 存檔前先掃一次 `findHalfFilledCellErrors()`，擋在送出 API 之前。
 
+### 13.1 插入分段點、同組尺寸段不可重疊（Phase 5 之後補上）
+
+**插入分段點**（`frontend/src/pages/ToleranceView.vue` 的對話框 + `frontend/src/utils/toleranceSplit.ts` 的純函式 `planSplit()`）：使用者只給「形狀、參數、一個數值」，系統找出**嚴格包含**這個數值的那一段（`size_gt < 數值 < size_le`），在該數值把它切成兩段，其他段完全不動。
+
+- **區間語意是 (size_gt, size_le]，數值本身屬於下半段**：(0,3] 在 1.5 切開 → (0,1.5] 與 (1.5,3]。
+- **被切的既有段保留下半**（同 id、同 `code`、同版本鎖，只有 `size_le` 變小），**新段拿上半**，`tolerance_values` 整組複製自被切的段。所以切完當下，任何尺寸查到的公差都跟切之前一樣，之後再逐段修改。既有段只動 `size_le`、不動 `size_gt`，因此 `uk_segment (shape, shape_param, size_gt)` 不會有暫時衝突。
+- **新段 `code` 自動建議「同前綴＋下一個號碼」**（RO-01、RO-02 → RO-03），對話框裡可以改；**不重新編號**：`v_param_overview.item_key` 是 `code|製程狀態`、修改紀錄的 `record_key` 也是 code，改名等於改掉歷史識別，而且每個被改名的段都要升版本，切一刀就鎖住後面整串。代價是依尺寸排序時代碼不照順序（RO-01、RO-03、RO-02）；總覽頁是依 `id` 排序，新段會排在該類最後面。
+- **拒絕的情況**（改走手動「新增一段」）：剛好等於既有界線、落在該組範圍之外或縫隙裡、有兩段以上同時包含它（資料本來就重疊）、該形狀＋參數還沒有任何段、小數超過 2 位。
+- **只改前端表格、沒有新增 API**：切完的兩列（被切段黃底、新段綠底）和一般編輯一樣，按「儲存變更」才經 `PUT /api/tolerances` 整批送出，所以可以預覽、可以「放棄修改」，被切那段的 `version` 鎖照常把關（別人先改了它 → 409，整批不存）。在新段上按「移除」會把範圍還給下方緊鄰的那一段，不會留下沒人涵蓋的洞。
+- **沒有刪除／合併**：API 沒有刪除已儲存公差段的路徑（`tolerance_values` 的外鍵也沒設 cascade）。切錯並存檔之後只能手動改界線補救，多出來的段拿不掉；若之後要做，要先確認 Excel 那邊允不允許刪段。
+
+**同組尺寸段不可重疊**（`services/tolerances.py` 的 `_find_range_overlaps()`）：資料表唯一鍵 `uk_segment` 只擋下界相同，(0,3] 和 (1,4] 以前存得進去。現在存檔時，**新增的段**或**改了 形狀／參數／尺寸範圍 的段**，flush 之後、commit 之前若與同組另一段重疊，就整批 rollback、回 422，訊息指名兩邊的代碼。
+
+- **只檢查「新增」與「改了範圍」的段**；只改公差值或代碼的不檢查，所以資料裡本來就有的重疊（例如 Excel 那邊寫進來的）不會擋住不相干的編輯。**不檢查縫隙**（有縫隙不一定是錯）。
+- **並發**：檢查用 `SELECT … FOR UPDATE`（鎖定讀取＝current read），會等對方還沒 commit 的列，而不是從自己的舊快照旁邊繞過去。兩個存檔同時各加一段、兩段只和彼此重疊時，只有一個能 commit：後檢查的那個看到先 commit 的列而回 422，或兩邊互等、被 InnoDB 選一個當 deadlock 犧牲者，後者由 `_lock_failures_as_conflict()` 轉成一般的 409。測試用兩條真實執行緒跑（`test_concurrent_saves_cannot_both_add_overlapping_ranges_to_one_group`）；把檢查改成普通 SELECT 之後這個測試連跑 4 次都失敗，確認它真的抓得到。
+- ⚠️ **曾經多做、後來拿掉的一步**：原本在檢查前先對整個 (形狀, 參數) 組 `FOR UPDATE`，想讓第二個存檔乾淨地排隊。實測反而更常 deadlock：InnoDB 的鎖佇列裡「排隊中」的鎖請求，也會擋住持有者之後往同一個 gap 插入，兩邊就互等。而且只靠寫入後的鎖定讀取就已經能保證不會兩個都 commit，所以整段拿掉。
+
+**順手修掉的兩個畫面問題**（起因是「公差新增一段沒反應」）：(1) `ElMessage`／`ElMessageBox` 在各頁都是手動 import，自動匯入外掛在這種情況不會補樣式，build 裡完全沒有 `.el-message`／`.el-message-box` 的 CSS，提示訊息變成 `position: static` 掉在頁面最底下看不到；現在在 `main.ts` 補上這兩個樣式匯入。(2) 「新增一段」的新列加在表格最底下，表格本身有 `max-height` 會自己捲動，清單超過 17 段新列就落在可視範圍外；現在新增後會捲到新列，並把游標放進代碼欄。
+
 ## 14. 併爐分組、退火規範報表（Phase 6 已實作，`backend/app/services/furnace.py`／`anneal_report.py`）
 
 兩個都是**唯讀**的計算/報表功能，沒有存檔路徑，所以沒有並發控制要處理，是目前為止最單純的一個 phase。

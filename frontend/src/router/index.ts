@@ -13,6 +13,11 @@ const router = createRouter({
     },
     {
       path: "/",
+      name: "portal",
+      component: () => import("@/pages/PortalView.vue"),
+    },
+    {
+      path: "/param-console",
       component: () => import("@/layouts/AppLayout.vue"),
       children: [
         { path: "", name: "dashboard", component: () => import("@/pages/DashboardView.vue") },
@@ -78,7 +83,7 @@ router.beforeEach(async (to) => {
     return { name: "login", query: { redirect: to.fullPath } };
   }
   if (to.name === "login" && auth.user) {
-    return { name: "dashboard" };
+    return { name: "portal" };
   }
   if (to.meta.requiresAdmin && auth.user?.role !== "admin") {
     return { name: "dashboard" };

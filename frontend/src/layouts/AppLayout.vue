@@ -1,68 +1,39 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { useRouter } from "vue-router";
 
+import UserMenu from "@/components/UserMenu.vue";
 import { useAuthStore } from "@/stores/auth";
 
 const auth = useAuthStore();
-const router = useRouter();
 
 const BASE_NAV_ITEMS = [
-  { to: "/", label: "主控台", exact: true },
-  { to: "/overview", label: "總覽", exact: false },
-  { to: "/steel-grades", label: "鋼種清單", exact: false },
-  { to: "/tolerances", label: "公差清單", exact: false },
-  { to: "/furnace-groups", label: "併爐分組", exact: false },
-  { to: "/anneal-report", label: "退火規範", exact: false },
-  { to: "/change-log", label: "修改紀錄", exact: false },
-  { to: "/grids", label: "通用表格", exact: false },
+  { to: "/param-console", label: "主控台", exact: true },
+  { to: "/param-console/overview", label: "總覽", exact: false },
+  { to: "/param-console/steel-grades", label: "鋼種清單", exact: false },
+  { to: "/param-console/tolerances", label: "公差清單", exact: false },
+  { to: "/param-console/furnace-groups", label: "併爐分組", exact: false },
+  { to: "/param-console/anneal-report", label: "退火規範", exact: false },
+  { to: "/param-console/change-log", label: "修改紀錄", exact: false },
+  { to: "/param-console/grids", label: "通用表格", exact: false },
 ];
 
 const NAV_ITEMS = computed(() =>
   auth.user?.role === "admin"
-    ? [...BASE_NAV_ITEMS, { to: "/admin/users", label: "使用者管理", exact: false }]
+    ? [...BASE_NAV_ITEMS, { to: "/param-console/admin/users", label: "使用者管理", exact: false }]
     : BASE_NAV_ITEMS,
 );
-
-const roleLabel = computed(() => {
-  switch (auth.user?.role) {
-    case "admin":
-      return "管理員";
-    case "editor":
-      return "編輯";
-    case "viewer":
-      return "檢視";
-    default:
-      return "";
-  }
-});
-
-const roleTagType = computed<"warning" | "primary" | "info">(() => {
-  switch (auth.user?.role) {
-    case "admin":
-      return "warning";
-    case "editor":
-      return "primary";
-    default:
-      return "info";
-  }
-});
-
-const userInitial = computed(() => auth.user?.display_name?.trim().charAt(0) ?? "?");
-
-async function onLogout(): Promise<void> {
-  await auth.logout();
-  await router.replace({ name: "login" });
-}
 </script>
 
 <template>
   <div class="app-shell">
     <header class="app-header">
       <div class="app-header-left">
-        <div class="brand">
+        <router-link
+          to="/"
+          class="brand"
+        >
           <h1>預設值參數主控台</h1>
-        </div>
+        </router-link>
         <nav class="app-nav">
           <router-link
             v-for="item in NAV_ITEMS"
@@ -75,26 +46,7 @@ async function onLogout(): Promise<void> {
           </router-link>
         </nav>
       </div>
-      <div class="app-header-user">
-        <span class="user-chip">
-          <span class="user-avatar">{{ userInitial }}</span>
-          <span class="user-name">{{ auth.user?.display_name }}</span>
-          <el-tag
-            size="small"
-            effect="dark"
-            :type="roleTagType"
-          >
-            {{ roleLabel }}
-          </el-tag>
-        </span>
-        <el-button
-          size="small"
-          text
-          @click="onLogout"
-        >
-          登出
-        </el-button>
-      </div>
+      <UserMenu />
     </header>
     <main class="app-content">
       <router-view />
@@ -124,6 +76,9 @@ async function onLogout(): Promise<void> {
   align-items: center;
   gap: 36px;
   height: 100%;
+}
+.brand {
+  text-decoration: none;
 }
 .brand h1 {
   font-size: 15px;
@@ -160,39 +115,6 @@ async function onLogout(): Promise<void> {
   color: #fff;
   background: rgba(255, 255, 255, 0.05);
   border-bottom-color: var(--el-color-primary-light-3);
-}
-.app-header-user {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  white-space: nowrap;
-}
-.user-chip {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  color: var(--app-header-text);
-}
-.user-avatar {
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  background: var(--el-color-primary-light-3);
-  color: #15233c;
-  font-size: 12px;
-  font-weight: 700;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-.app-header-user :deep(.el-button.is-text) {
-  color: var(--app-header-text-dim);
-}
-.app-header-user :deep(.el-button.is-text:hover) {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.08);
 }
 .app-content {
   max-width: 1400px;

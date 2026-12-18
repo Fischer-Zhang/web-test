@@ -47,7 +47,7 @@ onMounted(load);
       <router-link
         v-for="grid in grids"
         :key="grid.grid_code"
-        :to="`/grids/${grid.grid_code}`"
+        :to="{ name: 'grid-detail', params: { code: grid.grid_code } }"
         class="grid-card"
       >
         <div class="grid-card-title">{{ grid.title }}</div>

@@ -102,7 +102,9 @@ onMounted(load);
     <div class="surface-card recent-card">
       <div class="recent-header">
         <span class="recent-title">最近修改</span>
-        <router-link to="/change-log">查看全部</router-link>
+        <router-link :to="{ name: 'change-log' }">
+          查看全部
+        </router-link>
       </div>
       <el-table
         :data="recentChanges"

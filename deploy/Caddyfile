@@ -36,3 +36,27 @@
 http://{$SITE_ADDRESS:localhost} {
 	redir https://{host}{uri} permanent
 }
+
+# Demo environment (see deploy/demo-setup.md): a second backend on port 8001
+# that reads the de-identified param_store_demo schema, served on its own
+# port 8444 with the very same built frontend.
+#
+# It lives in this committed file on purpose. deploy.ps1 runs
+# `git reset --hard`, which silently throws away any edit made to a tracked
+# file on the host -- a hand-added copy of this block used to vanish on the
+# next deploy and take the demo site down with it. On a host that has no demo
+# backend this site is harmless: /api/* just answers 502.
+:8444 {
+	tls internal
+
+	handle /api/* {
+		reverse_proxy 127.0.0.1:8001
+	}
+
+	handle {
+		root * C:/apps/web-test/frontend/dist
+		try_files {path} /index.html
+		encode gzip
+		file_server
+	}
+}

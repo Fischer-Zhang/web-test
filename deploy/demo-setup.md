@@ -113,23 +113,28 @@ nssm start webapp-backend-demo
 
 ## 5. Caddy：開一個 port 給 demo 用，直接重用剛剛 build 好的前端
 
-不用切路徑前綴（會牽扯到 Vite base path 設定），用一個 port 最簡單，前端程式碼完全不用動。如果 `deploy\Caddyfile` 這個檔案在主機上還不存在，就直接把下面這段存成 `deploy\Caddyfile`；如果之後也架了正式環境、`deploy\Caddyfile` 裡已經有正式站台的設定，就把下面這段**加進去**（同一個 Caddyfile 裡可以有多個 site block）：
+不用切路徑前綴（會牽扯到 Vite base path 設定），用一個 port 最簡單，前端程式碼完全不用動。這個 `:8444` 站台**已經寫在 repo 的 `deploy/Caddyfile` 裡**（跟正式站台同一個檔案，同一個檔案裡可以有多個 site block），`git clone`／`git pull` 之後就有了，**不用在主機上手動加**。它的內容大致是：
 
 ```caddyfile
 :8444 {
-    tls internal
+	tls internal
 
-    handle /api/* {
-        reverse_proxy 127.0.0.1:8001
-    }
+	handle /api/* {
+		reverse_proxy 127.0.0.1:8001
+	}
 
-    handle {
-        root * C:/apps/web-test/frontend/dist
-        file_server
-        try_files {path} /index.html
-    }
+	handle {
+		root * C:/apps/web-test/frontend/dist
+		try_files {path} /index.html
+		encode gzip
+		file_server
+	}
 }
 ```
+
+> ⚠️ **不要在主機上直接改 `deploy\Caddyfile`（或任何被 git 追蹤的檔案）。** `deploy\deploy.ps1` 一開始會 `git reset --hard`，主機上對追蹤檔案的修改會被靜靜丟掉。這份文件以前的作法是叫人在主機上把 `:8444` 區塊加進這個檔案，結果下一次部署之後區塊消失、demo 站台就打不開了。現在要改 Caddy 設定就改 repo 裡的檔案再部署；`deploy.ps1` 也會在偵測到主機上有這種修改時拒絕執行（要丟掉它們才加 `-DiscardLocalChanges`）。
+>
+> 如果你的主機是照舊版文件做的、`deploy\Caddyfile` 裡已經有手動加的 `:8444` 區塊，`deploy.ps1` 會因為偵測到這個本機修改而拒絕執行。這種情況加 `-DiscardLocalChanges` 重跑即可：repo 版本裡的 `:8444` 區塊內容一樣，丟掉手動加的那份沒有影響。
 
 這台主機如果還沒跑過 Caddy，第一次用這個指令啟動（前景執行，方便先確認沒有錯誤訊息）：
 
@@ -146,13 +151,14 @@ nssm set caddy AppDirectory "C:\apps\web-test\deploy"
 nssm start caddy
 ```
 
-如果主機上已經有 Caddy 服務在跑（例如之前就架了正式環境），改成 `caddy reload --config deploy\Caddyfile` 讓它讀到新加的 `:8444` 站台即可，不用重裝服務。
+如果主機上已經有 Caddy 服務在跑（例如之前就架了正式環境），改成 `caddy reload --config deploy\Caddyfile` 讓它讀到 `:8444` 站台即可，不用重裝服務（之後每次跑 `deploy.ps1` 也會自動 reload）。
 
 demo 網址就是 `https://<主機IP>:8444`。正式網址（443，如果之後也架的話）完全不受影響，兩邊是兩個獨立的後端行程、兩個獨立的資料庫 schema。
 
 ## 6. 以後 demo 要更新
 
-- 想要讓 demo 的程式碼（功能、畫面）跟上最新開發：正常跑 `deploy/deploy.ps1` 更新正式環境後，額外重啟一下 `webapp-backend-demo` 服務（`nssm restart webapp-backend-demo`）即可——因為兩個後端共用同一份 repo 程式碼、同一份 `frontend/dist`，差別只在各自的 `.env*`。
+- 想要讓 demo 的程式碼（功能、畫面）跟上最新開發：在「以系統管理員身分執行」的 PowerShell 跑 `deploy\deploy.ps1` 即可。腳本會偵測這台裝了哪些後端服務，有 `webapp-backend-demo` 就自動重啟它並等它回應 `/api/health`；只有 demo、沒有正式環境的主機也能跑（會略過 alembic，那一步是對正式庫用的）。兩個後端共用同一份 repo 程式碼、同一份 `frontend/dist`，差別只在各自的 `.env*`。
+- demo 的 schema（之後如果有新 migration）腳本**不會**幫你跑：照第 3 步的作法，用 `root` 暫時覆蓋 `DB_USER`／`DB_PASSWORD`、設好 `ENV_FILE` 後手動執行一次，再補 `webapp_demo` 對新表的權限。
 - 想要讓 demo 的「資料」重新對齊正式最新資料：重跑一次本文件的步驟 2（`db/demo_setup.sql` 裡的 `CREATE DATABASE IF NOT EXISTS`/`CREATE TABLE`會在表已存在時報錯，所以重跑前先手動 `DROP DATABASE param_store_demo;`，再整個跑一次）。
 
 ## 安全提醒

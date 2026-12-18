@@ -50,8 +50,8 @@ Remove-Item Env:\DB_PASSWORD
 
 跑完之後這兩個環境變數就清掉，之後的指令（含下面的建管理員帳號、之後常駐的服務）都還是用 `.env` 裡的 `webapp_svc`。
 
-## 6. 補 `webapp_svc` 對 `app_users`／`app_refresh_tokens` 的授權
-第 5 步建出表之後，回 MySQL 補上 `db/business-rules.md`「`webapp_svc` 建議授權清單」一節**第二批**的兩個 GRANT（登入、使用者管理頁都要用到）。
+## 6. 補 `webapp_svc` 對 `app_users`／`app_refresh_tokens`／`alembic_version` 的授權
+第 5 步建出表之後，回 MySQL 補上 `db/business-rules.md`「`webapp_svc` 建議授權清單」一節**第二批**的三個 GRANT：前兩個是登入、使用者管理頁要用到的；第三個是 `alembic_version` 的 `SELECT`——之後每次更新，`deploy\deploy.ps1` 的 alembic 步驟是用 `webapp_svc` 跑的，就算沒有任何 migration 要執行，也得先讀得到這張版本表，沒有這行會在 `SELECT command denied ... alembic_version` 那步被擋下來。
 
 ## 7. 建立第一個管理員帳號
 ```powershell
@@ -84,9 +84,14 @@ caddy run --config Caddyfile
 把 Caddy 也用 NSSM 包成服務（開機自動啟動），作法同第 8 步。
 
 ## 之後每次更新
-只要在這台主機上跑：
+在這台主機上，用「**以系統管理員身分執行**」開 PowerShell（重啟 Windows 服務需要），然後：
 ```powershell
 cd C:\apps\web-test
 .\deploy\deploy.ps1
 ```
-這支腳本的 migration 那一步是用 `.env` 裡的 `webapp_svc` 執行（沒有 DDL 權限），平常沒問題，因為現有的 migration 早就建好了；**只有在之後新增的 migration 要建新表/改欄位時才會報權限錯誤**，這種情況要先照第 5 步的做法手動用 `root` 跑一次那個新 migration、補上權限，再重跑這支腳本。細節見 `deploy/deploy.ps1` 檔頭的註解。
+腳本會自動偵測這台裝了哪些後端服務——`webapp-backend`（正式）和／或 `webapp-backend-demo`（demo，見 `deploy/demo-setup.md`）——然後依序：`git fetch` + `git reset --hard origin/main` → pip 更新套件 → alembic（只有裝了正式服務才跑）→ `npm ci` + build → 重啟每個偵測到的服務並等它回應 `/api/health` → `caddy reload`。
+
+- **任何一步失敗就停下來**並印出原因，不會再一路跑到最後還印 done；最後印出 `done: every step succeeded` 才代表每一步都成功。每一步重跑都是安全的，修好原因後直接再跑一次。
+- **想先看會做什麼、不要動任何東西**：`.\deploy\deploy.ps1 -DryRun`。
+- **主機上改過被 git 追蹤的檔案時，腳本會拒絕執行**，因為 `git reset --hard` 會把那些修改靜靜丟掉。主機專屬的設定請放在 git 忽略的檔案裡（`backend\.env`、`backend\.env.demo`）。確定要丟掉那些修改再加 `-DiscardLocalChanges`。
+- **只有「新增的 migration 要建新表／改欄位」時 alembic 那步才會報權限錯誤**（`webapp_svc` 沒有 DDL 權限，是故意的）：先照第 5 步的作法手動用 `root` 跑一次那個新 migration、補上對新表的權限，再重跑腳本。沒有新 migration 時，這一步只是讀版本表、什麼都不做（所以第 6 步要補 `alembic_version` 的 `SELECT`）。細節見 `deploy/deploy.ps1` 檔頭的註解。

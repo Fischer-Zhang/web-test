@@ -146,12 +146,14 @@ FLUSH PRIVILEGES;
 
 1. 先執行上面這批 `CREATE USER`／`GRANT`（這時 `app_users`/`app_refresh_tokens` 還不存在，先不管它們）。
 2. 跑 migration 建出 `app_users`/`app_refresh_tokens` ——**這一步不能用 `webapp_svc`**，因為它完全沒有 DDL 權限（這是刻意的：一個會被網頁後端直接連線的帳號，權限範圍應該盡量窄，被盜用時頂多讀寫資料、不能改結構）。要用 `root`（或另一個有 DDL 權限的帳號）執行這一次，之後就不再需要。
-3. 兩張表建出來之後，立刻補上這兩個 GRANT（`webapp_svc` 日常執行時——登入寫入 `app_refresh_tokens`、使用者管理頁讀寫 `app_users`——都要用到）：
+3. 兩張表建出來之後，立刻補上這三個 GRANT。前兩個是 `webapp_svc` 日常執行時要用的（登入寫入 `app_refresh_tokens`、使用者管理頁讀寫 `app_users`）；第三個是 `deploy/deploy.ps1` 的 alembic 步驟要用的——那一步也是用 `webapp_svc` 跑，就算沒有任何 migration 要執行，也得先讀得到版本表 `alembic_version`，缺了它會卡在 `SELECT command denied ... alembic_version`（第一次在正式主機跑 `deploy.ps1` 就踩到過；dev 容器的帳號權限是全開的，所以本機怎麼測都測不出來）：
    ```sql
    GRANT SELECT, INSERT, UPDATE, DELETE ON param_store.app_users           TO 'webapp_svc'@'127.0.0.1';
    GRANT SELECT, INSERT, UPDATE, DELETE ON param_store.app_refresh_tokens  TO 'webapp_svc'@'127.0.0.1';
+   GRANT SELECT                         ON param_store.alembic_version     TO 'webapp_svc'@'127.0.0.1';
    FLUSH PRIVILEGES;
    ```
+   （demo 的 `webapp_demo` 不需要最後這行：`deploy.ps1` 不會對 demo 庫跑 alembic。）
 4. 之後 `backend/.env` 的 `DB_USER`/`DB_PASSWORD` 全程都用 `webapp_svc`，不會再用到 `root`。
 
 完整順序對照 `deploy/nssm-setup.md`。

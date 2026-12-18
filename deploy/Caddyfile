@@ -46,7 +46,16 @@ http://{$SITE_ADDRESS:localhost} {
 # file on the host -- a hand-added copy of this block used to vanish on the
 # next deploy and take the demo site down with it. On a host that has no demo
 # backend this site is harmless: /api/* just answers 502.
-:8444 {
+#
+# The address lists every name this site is opened by, and that is not a
+# formality: Caddy only has certificates for names it knows, and a browser that
+# connects by IP address sends no server name at all. With a bare ":8444"
+# there is no name, so opening https://<ip>:8444 fails the TLS handshake
+# (Chrome: ERR_SSL_PROTOCOL_ERROR) and only https://localhost:8444 works.
+# 192.168.0.67 is this host's LAN address: if it ever changes, change it here
+# too and deploy. A name that is not in this list gets no certificate, so add
+# any other name (e.g. the machine's DNS name) here as well.
+localhost:8444, 127.0.0.1:8444, 192.168.0.67:8444 {
 	tls internal
 
 	handle /api/* {

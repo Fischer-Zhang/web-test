@@ -113,10 +113,10 @@ nssm start webapp-backend-demo
 
 ## 5. Caddy：開一個 port 給 demo 用，直接重用剛剛 build 好的前端
 
-不用切路徑前綴（會牽扯到 Vite base path 設定），用一個 port 最簡單，前端程式碼完全不用動。這個 `:8444` 站台**已經寫在 repo 的 `deploy/Caddyfile` 裡**（跟正式站台同一個檔案，同一個檔案裡可以有多個 site block），`git clone`／`git pull` 之後就有了，**不用在主機上手動加**。它的內容大致是：
+不用切路徑前綴（會牽扯到 Vite base path 設定），用一個 port 最簡單，前端程式碼完全不用動。這個 `8444` 站台**已經寫在 repo 的 `deploy/Caddyfile` 裡**（跟正式站台同一個檔案，同一個檔案裡可以有多個 site block），`git clone`／`git pull` 之後就有了，**不用在主機上手動加**。它的內容大致是：
 
 ```caddyfile
-:8444 {
+localhost:8444, 127.0.0.1:8444, 192.168.0.67:8444 {
 	tls internal
 
 	handle /api/* {
@@ -132,6 +132,8 @@ nssm start webapp-backend-demo
 }
 ```
 
+> ⚠️ **站台位址一定要把「你用來連線的每個名稱」都列出來，包含這台主機的區網 IP。** Caddy 只會替它知道的名稱發憑證；用 IP 連線時瀏覽器不會送伺服器名稱，所以如果位址只寫 `:8444`（沒有任何名稱），`https://<主機IP>:8444` 的 TLS 握手會失敗（Chrome 顯示 `ERR_SSL_PROTOCOL_ERROR`，Windows 的 curl 顯示 `SEC_E_INTERNAL_ERROR`），只有 `https://localhost:8444` 打得開。上面範例裡的 `192.168.0.67` 是目前這台主機的區網 IP：換主機、或 IP 變了，就改 repo 裡這一行再部署（最好把這個 IP 設成固定）。想用主機名稱連的話，也要把那個名稱加進清單。
+>
 > ⚠️ **不要在主機上直接改 `deploy\Caddyfile`（或任何被 git 追蹤的檔案）。** `deploy\deploy.ps1` 一開始會 `git reset --hard`，主機上對追蹤檔案的修改會被靜靜丟掉。這份文件以前的作法是叫人在主機上把 `:8444` 區塊加進這個檔案，結果下一次部署之後區塊消失、demo 站台就打不開了。現在要改 Caddy 設定就改 repo 裡的檔案再部署；`deploy.ps1` 也會在偵測到主機上有這種修改時拒絕執行（要丟掉它們才加 `-DiscardLocalChanges`）。
 >
 > 如果你的主機是照舊版文件做的、`deploy\Caddyfile` 裡已經有手動加的 `:8444` 區塊，`deploy.ps1` 會因為偵測到這個本機修改而拒絕執行。這種情況加 `-DiscardLocalChanges` 重跑即可：repo 版本裡的 `:8444` 區塊內容一樣，丟掉手動加的那份沒有影響。
@@ -153,7 +155,7 @@ nssm start caddy
 
 如果主機上已經有 Caddy 服務在跑（例如之前就架了正式環境），改成 `caddy reload --config deploy\Caddyfile` 讓它讀到 `:8444` 站台即可，不用重裝服務（之後每次跑 `deploy.ps1` 也會自動 reload）。
 
-demo 網址就是 `https://<主機IP>:8444`。正式網址（443，如果之後也架的話）完全不受影響，兩邊是兩個獨立的後端行程、兩個獨立的資料庫 schema。
+demo 網址是 `https://<主機IP>:8444`（這個 IP 必須在上面的站台位址清單裡），在主機本機也可以用 `https://localhost:8444`。正式網址（443，如果之後也架的話）完全不受影響，兩邊是兩個獨立的後端行程、兩個獨立的資料庫 schema。
 
 ## 6. 以後 demo 要更新
 

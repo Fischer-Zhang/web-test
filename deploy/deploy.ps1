@@ -87,6 +87,11 @@ $BackendServices = [ordered]@{
     "webapp-backend-demo" = 8001
 }
 
+# Flips to $true just before the first step that changes this host (the git
+# reset), so the failure message can tell "nothing was touched" (a pre-flight
+# check or the fetch failed) from "possibly half-updated".
+$ChangesStarted = $false
+
 function Invoke-Step {
     param(
         [Parameter(Mandatory = $true)][string]$Description,
@@ -176,6 +181,7 @@ try {
     }
 
     Invoke-Step -Description "git fetch origin" -Command { git fetch origin }
+    if (-not $DryRun) { $ChangesStarted = $true }
     Invoke-Step -Description "git reset --hard origin/main" -Command { git reset --hard origin/main }
 
     Invoke-Step -Description "backend: install/update dependencies" -Command {
@@ -225,6 +231,11 @@ try {
 catch {
     Write-Host ""
     Write-Host "DEPLOY FAILED: $($_.Exception.Message)" -ForegroundColor Red
-    Write-Host "Nothing after the failed step was run, so this host may be only partly updated. Fix the cause and run the script again (every step is safe to repeat)." -ForegroundColor Red
+    if ($ChangesStarted) {
+        Write-Host "The steps after the failed one were not run, so this host may be only partly updated. Fix the cause and run the script again (every step is safe to repeat)." -ForegroundColor Red
+    }
+    else {
+        Write-Host "Nothing on this host was changed. Fix the cause and run the script again." -ForegroundColor Red
+    }
     exit 1
 }

@@ -11,6 +11,7 @@ import type {
   ToleranceSegmentSavePayload,
   ToleranceValuePayload,
 } from "@/types/api";
+import { formatDateTime } from "@/utils/format";
 import {
   codeProblem,
   describeRange,
@@ -131,10 +132,6 @@ async function load(): Promise<void> {
   } finally {
     loading.value = false;
   }
-}
-
-function formatDateTime(value: string): string {
-  return new Date(value).toLocaleString("zh-TW");
 }
 
 const tableCardRef = ref<HTMLElement | null>(null);
@@ -517,7 +514,7 @@ onMounted(load);
       >
         <el-table-column
           label="代碼"
-          width="110"
+          width="100"
         >
           <template #default="{ row }">
             <el-input
@@ -528,7 +525,7 @@ onMounted(load);
         </el-table-column>
         <el-table-column
           label="形狀"
-          width="110"
+          width="96"
         >
           <template #default="{ row }">
             <el-input
@@ -539,7 +536,7 @@ onMounted(load);
         </el-table-column>
         <el-table-column
           label="參數"
-          width="110"
+          width="96"
         >
           <template #default="{ row }">
             <el-input
@@ -550,7 +547,7 @@ onMounted(load);
         </el-table-column>
         <el-table-column
           label="尺寸下界"
-          width="100"
+          width="90"
         >
           <template #default="{ row }">
             <el-input-number
@@ -563,7 +560,7 @@ onMounted(load);
         </el-table-column>
         <el-table-column
           label="尺寸上界"
-          width="100"
+          width="90"
         >
           <template #default="{ row }">
             <el-input-number
@@ -581,7 +578,7 @@ onMounted(load);
         >
           <el-table-column
             :label="`(-)`"
-            width="90"
+            width="80"
           >
             <template #default="{ row }">
               <el-input-number
@@ -595,7 +592,7 @@ onMounted(load);
           </el-table-column>
           <el-table-column
             :label="`(+)`"
-            width="90"
+            width="80"
           >
             <template #default="{ row }">
               <el-input-number
@@ -610,7 +607,7 @@ onMounted(load);
         </el-table-column>
         <el-table-column
           label="最後修改者"
-          width="110"
+          width="100"
         >
           <template #default="{ row }">
             {{ row.updated_by }}
@@ -618,10 +615,10 @@ onMounted(load);
         </el-table-column>
         <el-table-column
           label="最後修改時間"
-          width="150"
+          width="170"
         >
           <template #default="{ row }">
-            {{ row.updated_at ? formatDateTime(row.updated_at) : "" }}
+            <span class="nowrap">{{ row.updated_at ? formatDateTime(row.updated_at) : "" }}</span>
           </template>
         </el-table-column>
         <el-table-column
@@ -768,6 +765,13 @@ onMounted(load);
 }
 .table-card {
   padding: 16px;
+}
+/* The number inputs live in narrow columns. Element Plus pads each side of the
+   input by 11px, which left only ~33px for the digits (a value such as 12.345
+   was cut off); 4px a side keeps even 999.999 fully visible. */
+.table-card :deep(.el-input-number .el-input__wrapper) {
+  padding-left: 4px;
+  padding-right: 4px;
 }
 /* Pending (unsaved) split: green = the new segment, yellow = the one that was
    cut. el-table renders the <tr>s itself, hence :deep. */

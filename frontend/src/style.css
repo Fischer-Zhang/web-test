@@ -73,12 +73,36 @@ body {
   flex-shrink: 0;
   padding-top: 2px;
 }
+/* A title + hint next to a row of buttons: once there is no room for both,
+   let the buttons drop under the text instead of squeezing the hint into a
+   narrow column. */
+@media (max-width: 900px) {
+  .page-header {
+    flex-wrap: wrap;
+  }
+}
 
 .surface-card {
   background: #fff;
   border-radius: var(--app-card-radius);
   box-shadow: var(--app-card-shadow);
   padding: 20px 24px;
+}
+
+/* Keep a value (timestamp, code, ...) on one line inside a table cell. */
+.nowrap {
+  white-space: nowrap;
+}
+
+/* Small "→ more" link used in card headers (e.g. 查看全部). */
+.link-more {
+  color: var(--el-color-primary);
+  font-size: 13px;
+  text-decoration: none;
+}
+.link-more:hover {
+  color: var(--el-color-primary-dark-2);
+  text-decoration: underline;
 }
 
 /* ---------------------------------------------------------------------

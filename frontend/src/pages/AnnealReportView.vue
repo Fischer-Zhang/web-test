@@ -168,7 +168,7 @@ onMounted(load);
         <el-table-column
           prop="customer_product"
           label="客戶與產品"
-          width="160"
+          width="220"
         />
         <el-table-column
           prop="model_category"

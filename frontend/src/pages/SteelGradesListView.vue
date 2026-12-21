@@ -4,6 +4,7 @@ import { useRouter } from "vue-router";
 
 import { apiClient } from "@/api/client";
 import type { SteelGradeListItem } from "@/types/api";
+import { formatDateTime } from "@/utils/format";
 
 const router = useRouter();
 const keyword = ref("");
@@ -25,10 +26,6 @@ async function load(): Promise<void> {
 
 function onSearch(): void {
   void load();
-}
-
-function formatDateTime(value: string): string {
-  return new Date(value).toLocaleString("zh-TW");
 }
 
 function goToEdit(row: SteelGradeListItem): void {
@@ -139,9 +136,12 @@ onMounted(load);
           label="最後修改者"
           width="120"
         />
-        <el-table-column label="最後修改時間">
+        <el-table-column
+          label="最後修改時間"
+          min-width="170"
+        >
           <template #default="{ row }">
-            {{ formatDateTime(row.updated_at) }}
+            <span class="nowrap">{{ formatDateTime(row.updated_at) }}</span>
           </template>
         </el-table-column>
       </el-table>

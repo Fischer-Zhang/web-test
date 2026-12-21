@@ -3,6 +3,7 @@ import { onMounted, ref } from "vue";
 
 import { apiClient } from "@/api/client";
 import type { OverviewPage } from "@/types/api";
+import { formatDateTime } from "@/utils/format";
 
 const keyword = ref("");
 const page = ref(1);
@@ -42,10 +43,6 @@ function onPageChange(newPage: number): void {
   void search();
 }
 
-function formatDateTime(value: string): string {
-  return new Date(value).toLocaleString("zh-TW");
-}
-
 onMounted(search);
 </script>
 
@@ -55,7 +52,7 @@ onMounted(search);
       <div>
         <h2>總覽</h2>
         <p class="page-hint">
-          唯讀，資料來自 v_param_overview（只涵蓋尺寸公差、材質、退火預設三大類，見 db/business-rules.md）。
+          唯讀，只涵蓋尺寸公差、材質、退火預設三大類；其他資料請到各自的頁面查看。
         </p>
       </div>
     </div>
@@ -138,10 +135,10 @@ onMounted(search);
         />
         <el-table-column
           label="最後修改時間"
-          width="160"
+          width="170"
         >
           <template #default="{ row }">
-            {{ formatDateTime(row.updated_at) }}
+            <span class="nowrap">{{ formatDateTime(row.updated_at) }}</span>
           </template>
         </el-table-column>
       </el-table>

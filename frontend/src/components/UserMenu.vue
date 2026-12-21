@@ -41,7 +41,10 @@ async function onLogout(): Promise<void> {
 
 <template>
   <div class="user-menu">
-    <span class="user-chip">
+    <span
+      class="user-chip"
+      :title="auth.user?.display_name"
+    >
       <span class="user-avatar">{{ userInitial }}</span>
       <span class="user-name">{{ auth.user?.display_name }}</span>
       <el-tag
@@ -91,6 +94,13 @@ async function onLogout(): Promise<void> {
 }
 .user-menu :deep(.el-button.is-text) {
   color: var(--app-header-text-dim);
+}
+/* Not enough header width for the name too: keep avatar + role (the full
+   name is in the chip's tooltip). */
+@media (max-width: 1150px) {
+  .user-name {
+    display: none;
+  }
 }
 .user-menu :deep(.el-button.is-text:hover) {
   color: #fff;

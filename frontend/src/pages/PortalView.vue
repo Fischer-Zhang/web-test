@@ -75,10 +75,12 @@ const FUNCTIONS: AppFunction[] = [
   margin: 0;
   white-space: nowrap;
 }
+/* Same container as AppLayout's .app-content, so the cards start at the same
+   left edge as the page content inside the console. */
 .portal-content {
-  max-width: 1200px;
+  max-width: 1400px;
   margin: 0 auto;
-  padding: 48px 32px;
+  padding: 40px 32px;
 }
 .portal-hint {
   margin: 0 0 24px;
@@ -87,7 +89,7 @@ const FUNCTIONS: AppFunction[] = [
 }
 .function-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
   gap: 20px;
 }
 .function-card {

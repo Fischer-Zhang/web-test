@@ -12,6 +12,7 @@ import type {
   GridSaveResult,
   GridSchemaResponse,
 } from "@/types/api";
+import { formatDateTime } from "@/utils/format";
 
 // One component, driven entirely by console_grids/console_fields: this same
 // file renders all 7 generic grid pages (退火客製、金相局部表面、盤線型體、
@@ -86,10 +87,7 @@ function isEditable(field: GridFieldSchema, row: Record<string, unknown>): boole
 function displayValue(field: GridFieldSchema, row: Record<string, unknown>): string {
   const v = row[field.column_name];
   if (v === null || v === undefined || v === "") return "";
-  if (field.column_name.endsWith("_at")) {
-    const d = new Date(String(v));
-    if (!Number.isNaN(d.getTime())) return d.toLocaleString("zh-TW");
-  }
+  if (field.column_name.endsWith("_at")) return formatDateTime(String(v));
   return String(v);
 }
 
@@ -184,7 +182,7 @@ async function onDiscard(): Promise<void> {
             v-else
             class="page-hint"
           >
-            黃色欄位可直接修改，* 為必填。新增列先填資料，按「儲存變更」才會真的寫入資料庫。
+            有輸入框的欄位可直接修改，* 為必填。新增列先填資料，按「儲存變更」才會真的寫入資料庫。
           </p>
         </div>
         <div class="page-actions">

@@ -12,6 +12,7 @@ import type {
   AdminUserUpdateRequest,
   AppUserRole,
 } from "@/types/api";
+import { formatDateTime } from "@/utils/format";
 
 const auth = useAuthStore();
 
@@ -53,10 +54,6 @@ async function load(): Promise<void> {
   } finally {
     loading.value = false;
   }
-}
-
-function formatDateTime(value: string | null): string {
-  return value ? new Date(value).toLocaleString("zh-TW") : "—";
 }
 
 function openCreateDialog(): void {
@@ -215,12 +212,12 @@ onMounted(load);
           width="160"
         >
           <template #default="{ row }">
-            {{ formatDateTime(row.created_at) }}
+            <span class="nowrap">{{ formatDateTime(row.created_at, "—") }}</span>
           </template>
         </el-table-column>
         <el-table-column label="最後登入">
           <template #default="{ row }">
-            {{ formatDateTime(row.last_login_at) }}
+            <span class="nowrap">{{ formatDateTime(row.last_login_at, "—") }}</span>
           </template>
         </el-table-column>
         <el-table-column

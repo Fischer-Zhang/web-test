@@ -3,6 +3,7 @@ import { onMounted, ref } from "vue";
 
 import { apiClient } from "@/api/client";
 import type { ChangeLogPage } from "@/types/api";
+import { formatDateTime } from "@/utils/format";
 
 const tableFilter = ref("");
 const page = ref(1);
@@ -32,10 +33,6 @@ function onPageChange(newPage: number): void {
   void load();
 }
 
-function formatDateTime(value: string): string {
-  return new Date(value).toLocaleString("zh-TW");
-}
-
 onMounted(load);
 </script>
 
@@ -56,7 +53,7 @@ onMounted(load);
           v-model="tableFilter"
           placeholder="依資料表名稱篩選，例如 steel_grades"
           clearable
-          style="width: 280px"
+          style="width: 340px"
           @keyup.enter="onFilterChange"
           @clear="onFilterChange"
         />
@@ -73,16 +70,16 @@ onMounted(load);
       >
         <el-table-column
           label="時間"
-          width="160"
+          width="170"
         >
           <template #default="{ row }">
-            {{ formatDateTime(row.changed_at) }}
+            <span class="nowrap">{{ formatDateTime(row.changed_at) }}</span>
           </template>
         </el-table-column>
         <el-table-column
           prop="changed_by"
           label="修改者"
-          width="120"
+          width="170"
         />
         <el-table-column
           prop="action_type"
@@ -102,6 +99,7 @@ onMounted(load);
         <el-table-column
           prop="change_note"
           label="變更內容"
+          min-width="260"
         />
       </el-table>
 

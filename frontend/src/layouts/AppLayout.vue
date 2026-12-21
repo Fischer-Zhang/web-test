@@ -76,9 +76,14 @@ const NAV_ITEMS = computed(() =>
   align-items: center;
   gap: 36px;
   height: 100%;
+  /* Let the nav shrink (and scroll) instead of pushing the user menu off
+     screen or squeezing the labels into one character per line. */
+  min-width: 0;
+  flex: 1 1 auto;
 }
 .brand {
   text-decoration: none;
+  flex-shrink: 0;
 }
 .brand h1 {
   font-size: 15px;
@@ -92,10 +97,18 @@ const NAV_ITEMS = computed(() =>
   display: flex;
   gap: 4px;
   height: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.app-nav::-webkit-scrollbar {
+  display: none;
 }
 .app-nav a {
   display: flex;
   align-items: center;
+  flex-shrink: 0;
+  white-space: nowrap;
   height: 100%;
   padding: 0 14px;
   color: var(--app-header-text-dim);
@@ -120,5 +133,19 @@ const NAV_ITEMS = computed(() =>
   max-width: 1400px;
   margin: 0 auto;
   padding: 28px 32px;
+}
+@media (max-width: 1200px) {
+  .app-header {
+    padding: 0 16px;
+  }
+  .app-header-left {
+    gap: 20px;
+  }
+  .app-nav a {
+    padding: 0 10px;
+  }
+  .app-content {
+    padding: 24px 20px;
+  }
 }
 </style>

@@ -610,6 +610,11 @@ function onCancel(): void {
   grid-template-columns: repeat(3, 1fr);
   column-gap: 16px;
 }
+@media (max-width: 900px) {
+  .form-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
 .add-row-btn {
   margin-top: 12px;
 }

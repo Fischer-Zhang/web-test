@@ -186,6 +186,9 @@ onMounted(load);
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
   gap: 16px;
+  /* Cards are as tall as their own rows; stretching a short one to match the
+     tallest in its row only leaves a big empty box. */
+  align-items: start;
 }
 .group-card {
   padding: 16px;

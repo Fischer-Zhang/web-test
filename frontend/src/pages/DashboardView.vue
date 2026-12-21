@@ -3,6 +3,7 @@ import { onMounted, ref } from "vue";
 
 import { apiClient } from "@/api/client";
 import type { ChangeLogRow, DashboardStats } from "@/types/api";
+import { formatDateTime } from "@/utils/format";
 
 const stats = ref<DashboardStats | null>(null);
 const recentChanges = ref<ChangeLogRow[]>([]);
@@ -24,10 +25,6 @@ async function load(): Promise<void> {
   } finally {
     loading.value = false;
   }
-}
-
-function formatDateTime(value: string): string {
-  return new Date(value).toLocaleString("zh-TW");
 }
 
 onMounted(load);
@@ -102,7 +99,10 @@ onMounted(load);
     <div class="surface-card recent-card">
       <div class="recent-header">
         <span class="recent-title">最近修改</span>
-        <router-link :to="{ name: 'change-log' }">
+        <router-link
+          :to="{ name: 'change-log' }"
+          class="link-more"
+        >
           查看全部
         </router-link>
       </div>
@@ -113,16 +113,16 @@ onMounted(load);
       >
         <el-table-column
           label="時間"
-          width="160"
+          width="170"
         >
           <template #default="{ row }">
-            {{ formatDateTime(row.changed_at) }}
+            <span class="nowrap">{{ formatDateTime(row.changed_at) }}</span>
           </template>
         </el-table-column>
         <el-table-column
           prop="changed_by"
           label="修改者"
-          width="120"
+          width="170"
         />
         <el-table-column
           prop="action_type"
@@ -142,6 +142,7 @@ onMounted(load);
         <el-table-column
           prop="change_note"
           label="變更內容"
+          min-width="260"
         />
       </el-table>
     </div>
@@ -157,6 +158,18 @@ onMounted(load);
   grid-template-columns: repeat(5, 1fr);
   gap: 16px;
   margin-bottom: 24px;
+}
+/* Explicit steps so a narrow window never leaves one stretched card alone on
+   the second row (auto-fit gave 4 + 1 at some widths). */
+@media (max-width: 1000px) {
+  .stat-row {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+@media (max-width: 640px) {
+  .stat-row {
+    grid-template-columns: repeat(2, 1fr);
+  }
 }
 .stat-tile {
   background: #fff;
@@ -181,9 +194,6 @@ onMounted(load);
   margin-top: 6px;
   font-size: 13px;
   color: #8a94a6;
-}
-.recent-card {
-  max-width: 1000px;
 }
 .recent-header {
   display: flex;

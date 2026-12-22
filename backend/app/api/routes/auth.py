@@ -11,6 +11,7 @@ from app.api.deps import ACCESS_COOKIE_NAME, REFRESH_COOKIE_NAME, get_current_us
 from app.core.config import get_settings
 from app.core.constants import LOGIN_LOCKOUT_MINUTES, MAX_FAILED_LOGIN_ATTEMPTS
 from app.core.security import (
+    DUMMY_PASSWORD_HASH,
     create_access_token,
     decode_access_token,
     hash_refresh_token,
@@ -87,10 +88,22 @@ def login(body: LoginRequest, response: Response, db: Session = Depends(get_db))
         db.refresh(user, with_for_update=True)
     now = datetime.now(timezone.utc)
 
+    # One slow password-hash verification on *every* path -- against the
+    # account's real hash if it exists, a throwaway one if not -- so that how
+    # long the answer takes doesn't reveal whether the username exists, is
+    # inactive or is locked out (an unknown user used to answer in ~7 ms, a
+    # real one in ~50). The verdict is only looked at further down, after the
+    # lockout check: a locked account is refused even with the right password,
+    # and an unknown user is refused whatever the throwaway hash says.
+    password_ok = verify_password(
+        body.password, user.password_hash if user is not None else DUMMY_PASSWORD_HASH
+    )
+
     # Same message in every rejection branch below, so the response text
     # can't be used to tell wrong password / locked out / unknown username
-    # apart. (Response *time* still differs a little -- an unknown or locked
-    # account skips the slow password hash -- which this does not try to hide.)
+    # apart either. (What is left of a timing difference is a database round
+    # trip or two: an existing account also takes the row lock and, on a
+    # failure, writes its counter.)
     invalid_credentials = HTTPException(status.HTTP_401_UNAUTHORIZED, "帳號或密碼錯誤")
 
     if user is not None and user.locked_until is not None:
@@ -101,7 +114,7 @@ def login(body: LoginRequest, response: Response, db: Session = Depends(get_db))
         user.failed_login_attempts = 0
         user.locked_until = None
 
-    if user is None or not user.is_active or not verify_password(body.password, user.password_hash):
+    if user is None or not user.is_active or not password_ok:
         if user is not None and user.is_active:
             user.failed_login_attempts += 1
             if user.failed_login_attempts >= MAX_FAILED_LOGIN_ATTEMPTS:

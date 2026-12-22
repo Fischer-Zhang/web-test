@@ -32,6 +32,15 @@ def needs_rehash(password_hash: str) -> bool:
     return _hasher.check_needs_rehash(password_hash)
 
 
+# Verified against (and the result thrown away) when a login names an account
+# that doesn't exist, so that attempt costs the same slow Argon2 verification
+# as one against a real account -- otherwise "no such user" answers in a few
+# milliseconds and "wrong password" in ~50, which tells a caller which
+# usernames exist. Made from a random password nobody knows, with the same
+# PasswordHasher (hence the same cost parameters) as every real hash.
+DUMMY_PASSWORD_HASH = _hasher.hash(secrets.token_urlsafe(32))
+
+
 # --- Access token: short-lived JWT, carried in an httpOnly cookie ---
 
 

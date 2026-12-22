@@ -4,11 +4,13 @@ import threading
 from datetime import datetime, timedelta, timezone
 
 import jwt
+from argon2 import extract_parameters
 from fastapi.testclient import TestClient
 
+import app.api.routes.auth as auth_routes
 from app.core.config import get_settings
 from app.core.constants import LOGIN_LOCKOUT_MINUTES, MAX_FAILED_LOGIN_ATTEMPTS
-from app.core.security import hash_password
+from app.core.security import DUMMY_PASSWORD_HASH, hash_password
 from app.main import app
 from app.models.app_user import AppUser, UserRole
 
@@ -215,6 +217,50 @@ def test_failures_on_unknown_or_inactive_accounts_are_not_tracked(client, db_ses
     inactive = _reload(db_session, inactive)
     assert inactive.failed_login_attempts == 0
     assert inactive.locked_until is None
+
+
+def test_every_rejection_path_pays_for_exactly_one_password_verification(client, db_session, monkeypatch):
+    """How long a failed login takes must not reveal whether the username
+    exists, is inactive or is locked out. "No such user" used to skip the slow
+    Argon2 verification (7 ms against 51 ms), which made usernames
+    enumerable by timing alone. Counting calls to verify_password instead of
+    timing anything: deterministic, and it is the thing that costs the time.
+    """
+    verified_against: list[str] = []
+    real_verify = auth_routes.verify_password
+
+    def spy(raw_password: str, password_hash: str) -> bool:
+        verified_against.append(password_hash)
+        return real_verify(raw_password, password_hash)
+
+    monkeypatch.setattr(auth_routes, "verify_password", spy)
+
+    active = _make_user(db_session, username="tess", password="correct-horse")
+    inactive = _make_user(db_session, username="ulrich", password="correct-horse")
+    inactive.is_active = False
+    locked = _make_user(db_session, username="vera", password="correct-horse")
+    db_session.commit()
+    _fail_login(client, "vera", MAX_FAILED_LOGIN_ATTEMPTS)  # now locked
+
+    def hash_used_for(username: str, password: str) -> str:
+        verified_against.clear()
+        assert _login(client, username, password).status_code == 401
+        assert len(verified_against) == 1, f"{username}: {len(verified_against)} verifications"
+        return verified_against[0]
+
+    assert hash_used_for("no-such-user", "whatever") == DUMMY_PASSWORD_HASH
+    assert hash_used_for("tess", "wrong-password") == active.password_hash
+    assert hash_used_for("ulrich", "correct-horse") == inactive.password_hash
+    # Locked: refused even with the right password, and still pays for the check.
+    assert hash_used_for("vera", "correct-horse") == locked.password_hash
+
+
+def test_dummy_hash_costs_the_same_as_a_real_one_and_never_matches():
+    """It only evens out the timing if it is as expensive to verify as a real
+    hash, i.e. made with the same Argon2 parameters."""
+    assert extract_parameters(DUMMY_PASSWORD_HASH) == extract_parameters(hash_password("anything"))
+    for guess in ("", "dummy", "password", DUMMY_PASSWORD_HASH):
+        assert not auth_routes.verify_password(guess, DUMMY_PASSWORD_HASH)
 
 
 def test_parallel_guesses_cannot_outrun_the_lockout(db_session):

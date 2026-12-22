@@ -35,12 +35,19 @@ def needs_rehash(password_hash: str) -> bool:
 # --- Access token: short-lived JWT, carried in an httpOnly cookie ---
 
 
-def create_access_token(*, user_id: int, role: str) -> str:
+def create_access_token(*, user_id: int, role: str, session_version: int) -> str:
+    """`session_version` (AppUser.session_version) goes in the `sv` claim;
+    app/api/deps.py get_current_user() rejects the token as soon as the
+    user's column value no longer matches it (logout / admin 強制登出).
+    Required on purpose: a caller that forgot it would mint tokens that are
+    silently stale for any user who has ever been logged out.
+    """
     settings = get_settings()
     now = datetime.now(timezone.utc)
     payload: dict[str, Any] = {
         "sub": str(user_id),
         "role": role,
+        "sv": session_version,
         "iat": now,
         "exp": now + timedelta(minutes=settings.access_token_expire_minutes),
         "type": "access",

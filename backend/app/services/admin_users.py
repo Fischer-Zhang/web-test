@@ -91,6 +91,15 @@ def revoke_sessions(db: Session, user: AppUser) -> None:
         .where(AppRefreshToken.user_id == user.id, AppRefreshToken.revoked_at.is_(None))
         .values(revoked_at=now)
     )
+    # Revoking the refresh tokens alone only stops this user from getting a
+    # *new* access token later; any access token already handed out would
+    # otherwise keep working, unrevoked, until its own ~20 minute expiry --
+    # defeating the point of an admin "強制登出" action meant to take effect
+    # right away. Bumping session_version makes every one of them stale at
+    # once (see app/api/deps.py get_current_user's matching check). Done as
+    # a SQL expression, not `+= 1` in Python, so two concurrent bumps can't
+    # both read the same old value and lose one increment.
+    user.session_version = AppUser.session_version + 1
 
 
 def update_user(

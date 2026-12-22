@@ -223,6 +223,75 @@ def test_revoke_sessions_endpoint(admin_client, db_session):
     assert all(t.revoked_at is not None for t in tokens)
 
 
+def _create_and_login_target(admin_client, db_session):
+    """An account created through the admin API, logged in from its own
+    separate browser. Returns (user_id, target_client, access_token_cookie)."""
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    username = _unique_username("target")
+    create_resp = admin_client.post(
+        "/api/admin/users",
+        json={"username": username, "password": "StrongPass1", "display_name": "目標帳號", "role": "editor"},
+        headers=CSRF_HEADERS,
+    )
+    user_id = create_resp.json()["id"]
+    target = TestClient(app)
+    login = target.post(
+        "/api/auth/login", json={"username": username, "password": "StrongPass1"}, headers=CSRF_HEADERS
+    )
+    assert login.status_code == 200
+    return user_id, target, login.cookies.get("access_token")
+
+
+def test_revoke_sessions_kills_an_already_issued_access_token_immediately(admin_client, db_session):
+    """The audit finding: 強制登出 used to revoke only the refresh tokens, so
+    the target's access token kept working for up to ~20 more minutes -- the
+    very window in which an admin reacting to a compromised account needs it
+    to be dead."""
+    user_id, target, token = _create_and_login_target(admin_client, db_session)
+    assert target.get("/api/auth/me").status_code == 200
+
+    resp = admin_client.post(f"/api/admin/users/{user_id}/revoke-sessions", headers=CSRF_HEADERS)
+    assert resp.status_code == 204
+
+    # Both the browser's own copy and a stolen copy of the very same token.
+    assert target.get("/api/auth/me").status_code == 401
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    thief = TestClient(app)
+    thief.cookies.set("access_token", token)
+    assert thief.get("/api/auth/me").status_code == 401
+
+    # And it cannot quietly renew: the refresh token is gone too.
+    assert target.post("/api/auth/refresh", headers=CSRF_HEADERS).status_code == 401
+
+
+def test_revoked_user_can_log_in_again_with_the_password(admin_client, db_session):
+    """強制登出 ends sessions; it is not a ban. The account itself stays usable."""
+    user_id, target, _ = _create_and_login_target(admin_client, db_session)
+    admin_client.post(f"/api/admin/users/{user_id}/revoke-sessions", headers=CSRF_HEADERS)
+
+    username = next(u["username"] for u in admin_client.get("/api/admin/users").json() if u["id"] == user_id)
+    relogin = target.post(
+        "/api/auth/login", json={"username": username, "password": "StrongPass1"}, headers=CSRF_HEADERS
+    )
+    assert relogin.status_code == 200
+    assert target.get("/api/auth/me").status_code == 200
+
+
+def test_deactivating_kills_an_already_issued_access_token_immediately(admin_client, db_session):
+    user_id, target, _ = _create_and_login_target(admin_client, db_session)
+    assert target.get("/api/auth/me").status_code == 200
+
+    admin_client.put(f"/api/admin/users/{user_id}", json={"is_active": False}, headers=CSRF_HEADERS)
+
+    assert target.get("/api/auth/me").status_code == 401
+
+
 def test_cannot_revoke_own_sessions(admin_client):
     me = admin_client.get("/api/auth/me").json()
     resp = admin_client.post(f"/api/admin/users/{me['id']}/revoke-sessions", headers=CSRF_HEADERS)

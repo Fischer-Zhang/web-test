@@ -216,3 +216,33 @@ FLUSH PRIVILEGES;
   - **怎麼修的**：改成`_locked_active_admin_ids()`——鎖的是**完全不排除任何人的**啟用中管理員全集（`SELECT id FROM app_users WHERE role='admin' AND is_active=1 FOR UPDATE`），排除目標這件事改成拿到 id 集合後在 Python 裡做集合差集。這樣兩個並發請求鎖的是**同一組列**，一定會卡住：先執行的那個鎖住全部、檢查、UPDATE、commit 釋放鎖；卡住的那個等到鎖釋放後才真正執行查詢，而 `FOR UPDATE` 本來就是讀「當下最新已提交」的資料（不是交易一開始的快照），所以這時候會正確看到對方已經被停用、自己這筆也跟著被擋下來。
   - **怎麼驗證的**：`tests/test_admin_users.py` 裡用兩個真正的 thread、各自開一個 session 直接測鎖本身——第一個 thread 先拿到鎖，第二個 thread 嘗試拿鎖時用 `time.sleep` 搭配 `thread.is_alive()` 斷言它真的卡住了，等第一個 thread 釋放鎖之後才解除卡住，確認耗時確實久於卡住的那段時間。另外用一支腳本做端對端驗證：兩個真正並發的 thread 各自呼叫 `update_user()` 互相停用對方，修正前重現出「兩個管理員都被停用、剩 0 個」的 bug，修正後穩定得到「剛好剩 1 個啟用中管理員」。
 - **對抗性審查另外抓到的兩個問題**：(1) 帳號、顯示名稱原本只檢查 `min_length=1`，純空白字元（`"   "`）會通過——補上 `.strip()` 後的空字串檢查；(2) 強制登出自己的 session 原本沒有擋，雖然不是真正的鎖死（重新登入就好），但跟其他自我保護的規則不一致——補上跟修改自己角色/狀態一樣的擋法。
+
+## 16. 登入節流與 access token 即時失效（對 demo 站台做對抗性審查後補上，`backend/app/api/routes/auth.py`、`app/api/deps.py`）
+
+審查 demo 站台時實測到兩個問題，這一節記錄修法與取捨。新增三個 `app_users` 欄位（migration `e0eb00345dda`）：`failed_login_attempts`、`locked_until`、`session_version`。
+
+### 16.1 登入節流
+
+- **規則**：同一帳號連續輸錯密碼 `MAX_FAILED_LOGIN_ATTEMPTS`（5）次，鎖定 `LOGIN_LOCKOUT_MINUTES`（15）分鐘（常數在 `app/core/constants.py`）。鎖定期間連正確密碼也拒絕。登入成功歸零；鎖定時間自然過期後，下一次嘗試從 0 重新計（不會帶著舊的次數立刻再鎖）。
+- **訊息一律是「帳號或密碼錯誤」**：帳號不存在、密碼錯、被鎖定三種情況回應文字完全相同，維持原本「不能靠錯誤訊息列舉帳號」的設計。代價是被鎖的真人看不出原因（輸入正確密碼仍被拒），要等 15 分鐘或請人處理。**回應時間仍有差異**（不存在或被鎖的帳號跳過慢速的 Argon2 驗證）：本機實測不存在的帳號約 7 ms、存在但密碼錯約 51 ms，差 7 倍，所以靠時間差列舉帳號是可行的。這點**修改前就存在**（`user is None` 一直是短路跳過驗證），這次沒有處理。要補的做法是對不存在的帳號也驗一次假雜湊，但被鎖定的帳號若也照做，等於讓鎖定期間的每次嘗試都得花一次 Argon2 的 CPU，是另一個取捨。
+- **只計「存在且啟用中」的帳號**：不存在的帳號沒有資料列可記；停用帳號反正登不進去，不計。
+- **⚠️ 平行請求會繞過鎖定（寫測試時預測、實測證實）**：一次送出 N 個平行請求，沒有鎖的話每個都先讀到計數 0、都通過「未鎖定」檢查、都去猜一次密碼，最後各自 `+1` 互相覆蓋——用一次計數換 N 次猜測。修法是讀到使用者後立刻 `refresh(with_for_update=True)` 對該列加鎖，讓同一帳號的嘗試排隊，每一個都看得到前一個的結果（做法同 §15 的 `_locked_active_admin_ids`）。只對存在的帳號加鎖：對不存在的帳號做 `FOR UPDATE` 會變成鎖 index 的 gap。驗證：`test_parallel_guesses_cannot_outrun_the_lockout` 用 15 條真實執行緒同時猜，拿掉那行加鎖之後穩定失敗（計數只到 2、帳號沒鎖），有加鎖時剛好計到 5 並鎖定。
+- **已知取捨：鎖定本身可被當成阻斷服務**。任何知道帳號名稱的人，故意輸錯 5 次就能讓對方被鎖 15 分鐘，重複做就能長期鎖住。這跟 Windows 網域的帳號鎖定是同一種取捨。**demo 站台要特別留意**：`demo` 是共用、帳號名稱公開的唯一管理員，任何人輸錯 5 次，所有人都登不進去 15 分鐘。要立刻解鎖（不等 15 分鐘）：在資料庫對該帳號 `UPDATE app_users SET failed_login_attempts = 0, locked_until = NULL WHERE username = 'demo';`。若將來要避免，可改成「帳號＋來源 IP」一起計（uvicorn 預設會信任 127.0.0.1 的 Caddy 帶來的 `X-Forwarded-For`，所以 `request.client.host` 會是真實來源 IP），但這要多一張表，這次沒做。
+
+### 16.2 登出與「強制登出」讓已發出的 access token 立刻失效
+
+- **原本的問題**：access token 是無狀態 JWT，登出和強制登出（`revoke_sessions`）都只撤銷 refresh token，**已經發出去的 access token 在它自己的 20 分鐘效期內照樣能用**——實測登出後把登出前的 token 塞回去，`/api/auth/me` 仍回 200。對「管理員發現帳號被盜、按強制登出」這個情境最糟：按下去之後，對方手上的 token 還能再用最多 20 分鐘。（停用帳號原本就沒這個問題：`get_current_user` 每次請求都重新讀 `is_active`。）
+- **修法**：`app_users.session_version`（整數，預設 0）。access token 簽發時把當下的值放進 `sv` 宣告，`get_current_user` 驗證時要求它等於該使用者目前的值；登出和強制登出把它 `+1`（用 SQL 運算式 `session_version = session_version + 1`，兩個並發請求不會互相蓋掉一次遞增），所有舊 token 立刻作廢。
+- **為什麼用計數器而不是時間戳記**：第一版用「token 的 `iat` ≤ `tokens_invalidated_at` 就作廢」，寫測試前發現不對：JWT 的 `iat` 只有整數秒（無條件捨去），MySQL `DATETIME` 存入時四捨五入到秒，兩邊對不齊，登出後 1～2 秒內重新登入拿到的新 token 會被誤判作廢（人手操作碰不到，腳本和自動化測試會碰到）。計數器沒有時鐘和精度問題。`test_logging_back_in_right_after_logout_works` 專門守這點。
+- **登出會讓同一使用者的「所有」access token 作廢，但不會把其他裝置登出**：其他裝置有自己的、沒被撤銷的 refresh token，下一個請求拿到 401 之後，前端 `client.ts` 的攔截器會自動 `/auth/refresh` 換新 token 再重試，使用者無感。強制登出則連 refresh token 一起全撤銷，對方必須重新輸入密碼。
+- **相容舊 token**：升級前簽發的 token 沒有 `sv`，視為 0，等於所有人欄位的起始值，所以部署這次改動不會把任何人登出，舊 token 自然到期，直到有人登出把值加到 1 才會作廢。
+- **登出時就算 refresh cookie 已經不在**，也會嘗試從 access token cookie 辨識是誰（過期的 token 辨識不出來，此時無事可做）。
+
+### 16.3 上線順序（⚠️ 順序錯了 demo 會連登入都壞）
+
+這次有 schema 變更，而 `deploy.ps1` **不會**替 demo 跑 migration（`webapp_demo` 沒有 DDL 權限，見 `deploy/demo-setup.md`）。**先 migration、後部署程式碼**：
+
+1. 用 root 對 `param_store_demo` 跑 `alembic upgrade head`（做法同 `deploy/demo-setup.md` 第 3 步：設 `ENV_FILE=.env.demo`、暫時把 `DB_USER`/`DB_PASSWORD` 蓋成 root）。這一步只對 `app_users` 加三個有預設值的欄位，**舊版程式碼對新 schema 完全相容**，所以先跑 migration 不需要停機。
+2. 再跑 `deploy\deploy.ps1` 部署新版程式碼並重啟後端。
+3. 不需要補 GRANT：`webapp_demo`／`webapp_svc` 對 `app_users` 是表級授權，自動涵蓋新欄位（只有新增「資料表」才要補）。
+4. 反過來（先部署、後 migration）：新程式碼會 SELECT 不存在的欄位，所有需要登入的請求都會 500。

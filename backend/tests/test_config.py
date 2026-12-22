@@ -16,8 +16,17 @@ import app.main as app_main
 from app.core.config import DEFAULT_JWT_SECRET, MIN_JWT_SECRET_BYTES, Settings
 
 
+@pytest.fixture(autouse=True)
+def _hermetic_environment(monkeypatch):
+    """Settings() also reads real environment variables. CI sets JWT_SECRET
+    and COOKIE_SECURE=false for the rest of the suite, which would silently
+    change what "nothing configured" means in the tests below."""
+    for name in ("JWT_SECRET", "COOKIE_SECURE", "ENV_FILE"):
+        monkeypatch.delenv(name, raising=False)
+
+
 def _settings(**overrides) -> Settings:
-    # _env_file=None: the developer's own backend/.env must not leak in.
+    # _env_file=None: the developer's own backend/.env must not leak in either.
     return Settings(_env_file=None, **overrides)
 
 

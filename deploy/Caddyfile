@@ -12,8 +12,42 @@
 # CA once (Caddy prints how, or see https://caddyserver.com/docs/automatic-https#local-https).
 # Swap it for a real cert directive if this ever gets a public domain.
 
+# Security response headers, shared by every site block below through
+# `import security_headers`. Added after a security review found the site
+# sending none of them.
+#
+# - X-Frame-Options / nosniff / Referrer-Policy / Permissions-Policy are
+#   enforced from the start.
+# - The Content-Security-Policy is sent as Content-Security-Policy-REPORT-ONLY
+#   for the first rollout, on purpose: the browser only logs what it would have
+#   blocked instead of breaking a page. Open the site with DevTools' Console
+#   showing and click through every page; if no "[Report Only] Refused to ..."
+#   lines appear, make it enforcing by renaming the header to
+#   Content-Security-Policy AND appending "; frame-ancestors 'none'" (browsers
+#   ignore frame-ancestors in report-only mode, which is why embedding in a
+#   frame is blocked by X-Frame-Options in the meantime).
+# - The policy is as tight as the app allows: it loads only same-origin
+#   scripts/styles/fonts and talks only to its own /api. 'unsafe-inline' for
+#   styles is a precaution for Element Plus; data: images cover the inline
+#   favicon in index.html.
+# - No Strict-Transport-Security on purpose: browsers do not apply HSTS to
+#   IP-address hosts (this site is opened by IP), and with a `tls internal`
+#   certificate a stuck HSTS policy would turn a certificate-trust hiccup into
+#   a lock-out with no click-through. Add it if the site ever gets a real
+#   domain name and a publicly trusted certificate.
+(security_headers) {
+	header {
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "same-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'"
+	}
+}
+
 {$SITE_ADDRESS:localhost} {
 	tls internal
+	import security_headers
 
 	@api path /api/*
 	handle @api {
@@ -57,6 +91,7 @@ http://{$SITE_ADDRESS:localhost} {
 # any other name (e.g. the machine's DNS name) here as well.
 localhost:8444, 127.0.0.1:8444, 192.168.0.67:8444 {
 	tls internal
+	import security_headers
 
 	handle /api/* {
 		reverse_proxy 127.0.0.1:8001

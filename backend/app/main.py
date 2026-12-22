@@ -15,6 +15,7 @@ from app.api.routes import lookups as lookups_routes
 from app.api.routes import overview as overview_routes
 from app.api.routes import steel_grades as steel_grades_routes
 from app.api.routes import tolerances as tolerances_routes
+from app.core.config import get_settings
 
 MUTATING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 CSRF_HEADER = "x-requested-with"
@@ -39,6 +40,8 @@ class SimpleCsrfMiddleware(BaseHTTPMiddleware):
 
 
 def create_app() -> FastAPI:
+    # Fail at startup, loudly, rather than serve with a guessable JWT secret.
+    get_settings().check_safe_to_serve()
     app = FastAPI(title="參數主控台 API", version="0.1.0")
     app.add_middleware(SimpleCsrfMiddleware)
     app.include_router(health_routes.router)

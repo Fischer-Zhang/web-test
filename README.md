@@ -38,6 +38,15 @@ docker compose -f docker-compose.dev.yml up -d
 ```
 這會起一個空的 MySQL 容器，結構跟正式 `param_store` 一致（`db/schema_reference.sql`），**不含任何正式資料**。`down -v` 可以整個重置。
 
+接著載入開發用的種子資料（全是虛構的）。**不載的話**通用表格頁面是空的（欄位設定存在資料庫裡），`pytest` 也會有一批測試失敗：
+```bash
+# 第一次啟動要幾十秒初始化，這行會等到資料庫真的可以連（-h127.0.0.1 不能省：初始化中的暫時伺服器不開網路）
+docker compose -f docker-compose.dev.yml exec -T mysql mysqladmin ping -h127.0.0.1 -uroot -pdevroot --wait=60
+docker compose -f docker-compose.dev.yml exec -T mysql mysql --default-character-set=utf8mb4 -uroot -pdevroot param_store < db/console_config_seed.sql
+docker compose -f docker-compose.dev.yml exec -T mysql mysql --default-character-set=utf8mb4 -uroot -pdevroot param_store < db/dev_seed.sql
+```
+只需要載一次（資料留在容器的資料卷裡），`down -v` 重置後要重載；不小心重複載入會停在 `Duplicate entry`，不會多出資料。PowerShell 不支援 `<`，Windows 上請用 cmd 或 Git Bash 執行。
+
 ### 2. 後端
 ```bash
 cd backend
@@ -61,7 +70,7 @@ npm run dev
 ## 測試
 
 ```bash
-# 後端
+# 後端（pytest 需要上面第 1 步的 MySQL 容器和種子資料）
 cd backend && source .venv/bin/activate
 python -m ruff check app scripts alembic
 python -m mypy app

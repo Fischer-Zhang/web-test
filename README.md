@@ -91,4 +91,4 @@ cd C:\apps\web-test
 - 後端連線不用 Excel 現在用的 `root`，另外建一個權限收斂過的 `webapp_svc` 帳號（授權清單見 `db/business-rules.md`）。
 - `backend/.env`、正式環境的任何密碼/JWT 密鑰都不進版控。
 - `預設值參數主控台.xlsm`（含真實生產資料）**不要**加進這個 repo。
-- 登入有節流：同一帳號連續輸錯 5 次鎖 15 分鐘（含正確密碼也拒絕）；登出與管理員「強制登出」會讓已發出的 access token 立刻失效。取捨與上線順序（要先跑 migration）見 `db/business-rules.md` 第 16 節。
+- 登入有節流：同一帳號連續輸錯 5 次鎖 15 分鐘（含正確密碼也拒絕）；登出與管理員「強制登出」會讓已發出的 access token 立刻失效。後端在 `COOKIE_SECURE=true` 時若 `JWT_SECRET` 是範本預設值或不到 32 位元組會拒絕啟動；Caddy 會送安全回應標頭（CSP 先 Report-Only，改強制的步驟在 `deploy/Caddyfile` 註解）。取捨、上線順序（要先跑 migration）與主機更新步驟見 `db/business-rules.md` 第 16 節。

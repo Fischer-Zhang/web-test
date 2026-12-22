@@ -224,7 +224,7 @@ FLUSH PRIVILEGES;
 ### 16.1 登入節流
 
 - **規則**：同一帳號連續輸錯密碼 `MAX_FAILED_LOGIN_ATTEMPTS`（5）次，鎖定 `LOGIN_LOCKOUT_MINUTES`（15）分鐘（常數在 `app/core/constants.py`）。鎖定期間連正確密碼也拒絕。登入成功歸零；鎖定時間自然過期後，下一次嘗試從 0 重新計（不會帶著舊的次數立刻再鎖）。
-- **訊息一律是「帳號或密碼錯誤」**：帳號不存在、密碼錯、被鎖定三種情況回應文字完全相同，維持原本「不能靠錯誤訊息列舉帳號」的設計。代價是被鎖的真人看不出原因（輸入正確密碼仍被拒），要等 15 分鐘或請人處理。**回應時間仍有差異**（不存在或被鎖的帳號跳過慢速的 Argon2 驗證）：本機實測不存在的帳號約 7 ms、存在但密碼錯約 51 ms，差 7 倍，所以靠時間差列舉帳號是可行的。這點**修改前就存在**（`user is None` 一直是短路跳過驗證），這次沒有處理。要補的做法是對不存在的帳號也驗一次假雜湊，但被鎖定的帳號若也照做，等於讓鎖定期間的每次嘗試都得花一次 Argon2 的 CPU，是另一個取捨。
+- **訊息一律是「帳號或密碼錯誤」**：帳號不存在、密碼錯、被鎖定三種情況回應文字完全相同，維持原本「不能靠錯誤訊息列舉帳號」的設計。代價是被鎖的真人看不出原因（輸入正確密碼仍被拒），要等 15 分鐘或請人處理。**回應時間差**：原本不存在的帳號跳過慢速的 Argon2 驗證，本機實測約 7 ms，存在但密碼錯約 51 ms，單靠時間就能列舉帳號（修改前就存在）。已在 16.4 修掉大部分，剩下約 6 ms 的資料庫動作差距。
 - **只計「存在且啟用中」的帳號**：不存在的帳號沒有資料列可記；停用帳號反正登不進去，不計。
 - **⚠️ 平行請求會繞過鎖定（寫測試時預測、實測證實）**：一次送出 N 個平行請求，沒有鎖的話每個都先讀到計數 0、都通過「未鎖定」檢查、都去猜一次密碼，最後各自 `+1` 互相覆蓋——用一次計數換 N 次猜測。修法是讀到使用者後立刻 `refresh(with_for_update=True)` 對該列加鎖，讓同一帳號的嘗試排隊，每一個都看得到前一個的結果（做法同 §15 的 `_locked_active_admin_ids`）。只對存在的帳號加鎖：對不存在的帳號做 `FOR UPDATE` 會變成鎖 index 的 gap。驗證：`test_parallel_guesses_cannot_outrun_the_lockout` 用 15 條真實執行緒同時猜，拿掉那行加鎖之後穩定失敗（計數只到 2、帳號沒鎖），有加鎖時剛好計到 5 並鎖定。
 - **已知取捨：鎖定本身可被當成阻斷服務**。任何知道帳號名稱的人，故意輸錯 5 次就能讓對方被鎖 15 分鐘，重複做就能長期鎖住。這跟 Windows 網域的帳號鎖定是同一種取捨。**demo 站台要特別留意**：`demo` 是共用、帳號名稱公開的唯一管理員，任何人輸錯 5 次，所有人都登不進去 15 分鐘。要立刻解鎖（不等 15 分鐘）：在資料庫對該帳號 `UPDATE app_users SET failed_login_attempts = 0, locked_until = NULL WHERE username = 'demo';`。若將來要避免，可改成「帳號＋來源 IP」一起計（uvicorn 預設會信任 127.0.0.1 的 Caddy 帶來的 `X-Forwarded-For`，所以 `request.client.host` 會是真實來源 IP），但這要多一張表，這次沒做。
@@ -238,7 +238,7 @@ FLUSH PRIVILEGES;
 - **相容舊 token**：升級前簽發的 token 沒有 `sv`，視為 0，等於所有人欄位的起始值，所以部署這次改動不會把任何人登出，舊 token 自然到期，直到有人登出把值加到 1 才會作廢。
 - **登出時就算 refresh cookie 已經不在**，也會嘗試從 access token cookie 辨識是誰（過期的 token 辨識不出來，此時無事可做）。
 
-### 16.3 上線順序（⚠️ 順序錯了 demo 會連登入都壞）
+### 16.3 登入節流與 token 失效的上線順序（⚠️ 順序錯了 demo 會連登入都壞）
 
 這次有 schema 變更，而 `deploy.ps1` **不會**替 demo 跑 migration（`webapp_demo` 沒有 DDL 權限，見 `deploy/demo-setup.md`）。**先 migration、後部署程式碼**：
 
@@ -246,3 +246,28 @@ FLUSH PRIVILEGES;
 2. 再跑 `deploy\deploy.ps1` 部署新版程式碼並重啟後端。
 3. 不需要補 GRANT：`webapp_demo`／`webapp_svc` 對 `app_users` 是表級授權，自動涵蓋新欄位（只有新增「資料表」才要補）。
 4. 反過來（先部署、後 migration）：新程式碼會 SELECT 不存在的欄位，所有需要登入的請求都會 500。
+
+### 16.4 同一輪審查的後續補強（啟動檢查、回應時間、安全標頭）
+
+**後端啟動時拒絕不安全的 `JWT_SECRET`**（`Settings.check_safe_to_serve()`，在 `create_app()` 呼叫）：`jwt_secret` 的預設值是 repo 裡公開的 `change-me-in-.env`，忘了設的部署會照常啟動，任何人都能自己簽出 admin 的登入憑證。現在 `COOKIE_SECURE=true`（正式／demo）而密鑰是範本預設值、或不到 32 個位元組（HS256 的最低要求）時，後端直接起不來，訊息會告訴你怎麼產生，且絕不印出密鑰本身（會進服務 log）。
+
+- 檢查放在 `create_app()` 而不是 `get_settings()`：alembic 和 `scripts/` 也用 `get_settings()`，不該被它們用不到的 JWT 設定擋住。CI 的 alembic 步驟沒設 `COOKIE_SECURE`（預設 true），放在 `get_settings()` 會讓 CI 的 migration 失敗；主機上用 root 手動跑 migration 也一樣。已用真的 uvicorn／alembic 行程驗證：同樣的弱設定下 uvicorn 退出碼 1，alembic 照常執行。
+- `COOKIE_SECURE=false`（本機 http 開發）不受影響。
+- ⚠️ 換密鑰會讓所有人登出重新登入。部署這版之前先確認主機的 `.env`／`.env.demo`（見下面 16.5 第 0 步）。
+
+**登入回應時間**：每條路徑（帳號不存在、密碼錯、停用、鎖定）都先驗一次 Argon2，不存在的帳號驗 `security.DUMMY_PASSWORD_HASH`（隨機密碼、同一組 Argon2 參數，永遠比對不成功）。驗證結果要到鎖定檢查之後才使用，所以鎖定中的帳號連正確密碼都被拒、不存在的帳號不管假雜湊比對結果都被拒。實測差距 44 ms（7 倍）→ 5.8 ms。**剩下的 5.8 ms 是存在的帳號多做的資料庫動作**（行鎖、失敗時寫計數、commit）；要完全抹平得加固定的最短回應時間（人為 sleep，會佔住執行緒），這次沒做。鎖定機制本身也限制了這個殘餘訊號：同一帳號 15 分鐘內只有前 5 次嘗試會走完整路徑。測試用 spy 計 `verify_password` 的呼叫次數，不用計時斷言（會 flaky）。
+
+**安全回應標頭**（`deploy/Caddyfile` 的 `(security_headers)` snippet，主站與 demo 兩個 site block 都引入）：`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: same-origin`、`Permissions-Policy`（關相機／麥克風／定位）直接強制；`Content-Security-Policy` 先以 **Report-Only** 上線。
+
+- 政策是依前端實際載入的資源收到最緊：只允許同源的 script／style／font／連線；`img-src` 加 `data:` 是為了 `index.html` 內嵌的 favicon；`style-src` 保守允許 `'unsafe-inline'` 給 Element Plus。
+- **不加 HSTS**：瀏覽器不對 IP 位址套用 HSTS（demo 用 IP 連），而且 `tls internal` 的自簽憑證下，HSTS 一旦卡住，憑證信任出問題連點過警告的機會都沒有。哪天站台有了正式網域名稱與公開信任的憑證再加。
+- **改成強制的步驟**：用瀏覽器開站台、打開 DevTools Console，把每個頁面點過一輪；沒有出現 `[Report Only] Refused to ...` 就把 Caddyfile 裡的標頭名稱 `Content-Security-Policy-Report-Only` 改成 `Content-Security-Policy`，**並在政策字串結尾補上 `; frame-ancestors 'none'`**（該指令在 report-only 模式會被瀏覽器忽略，所以這段期間防被嵌入框架靠的是 `X-Frame-Options`），再部署一次。
+- 驗證：官方 Caddy 2.11.9 映像檔 `caddy validate` 通過；用 repo 檔案裡抽出來的 snippet 原文跑 Caddy 容器，實測五個標頭在靜態檔、SPA fallback、反向代理的 `/api/*` 三種回應上都有、各一次；無頭 Chromium 走過整個 app（登入含錯誤提示、全部路由、7 個通用表格、鋼種編輯、三個彈出視窗，24 次載入與互動）零違規、沒有空白頁，三個故意違規的對照（連線、行內 script、外部圖片）都被偵測到，注入的 script 確實被擋下。
+
+### 16.5 這一輪全部改動的主機更新步驟
+
+1. **第 0 步（部署前）**：確認主機上 `backend\.env.demo`（有正式環境的話還有 `backend\.env`）的 `JWT_SECRET` 是自己產生的、至少 32 個位元組，不是範本的 `change-me-in-.env`。要重新產生：`backend\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(48))"`。不符合的話，部署後後端會起不來（這是刻意的）。
+2. **合進 `main`**：`deploy.ps1` 只認 `origin/main`（`git reset --hard origin/main`），分支推上去主機不會變。
+3. **先 migration、後部署**（16.3）：對 demo 的 migration 要用 root 手動跑，`deploy.ps1` 不會替 demo 跑。新增的 migration 檔案在主機上要等 `git fetch`＋`git reset --hard origin/main` 之後才存在，所以順序是：更新主機上的程式碼 → 跑 migration → 跑 `deploy.ps1`。
+4. 部署完成後：確認標頭（`curl.exe -skI https://<主機>:8444/`），並依 16.4 把 CSP 從 Report-Only 改成強制。
+

@@ -62,6 +62,8 @@ DB_USER=webapp_demo
 DB_PASSWORD=<步驟 2 設的那組密碼>
 DB_NAME=param_store_demo
 JWT_SECRET=<另外重新產生一組，不要跟正式共用——這樣 demo 簽出來的 token 對正式後端無效，反之亦然>
+# （JWT_SECRET 至少 32 個位元組，產生方式：python -c "import secrets; print(secrets.token_urlsafe(48))"。
+#  COOKIE_SECURE=true 時，若還是範本預設值或太短，後端會拒絕啟動。）
 COOKIE_SECURE=true
 ```
 

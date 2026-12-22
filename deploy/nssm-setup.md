@@ -27,7 +27,7 @@ notepad .env
 `.env.example` 複製過來的內容，這四行一定要改，不是只改密碼：
 - `DB_PORT=3307` → **改成 `3306`**（這是本機開發用容器的 port，正式 MySQL 是標準的 `3306`；漏改這行會在下一步 migration 連線失敗，錯誤訊息長得像網路/防火牆問題，其實是連錯 port，第一次正式部署就踩到這個坑）
 - `DB_PASSWORD=devpass` → 改成真正的 `webapp_svc` 密碼（下一步才會建這個帳號，先想好、記下來）
-- `JWT_SECRET=change-me-in-.env` → 改成一組隨機字串
+- `JWT_SECRET=change-me-in-.env` → 改成一組隨機字串（至少 32 個位元組，例如 `python -c "import secrets; print(secrets.token_urlsafe(48))"`；`COOKIE_SECURE=true` 時，若還是範本預設值或太短，後端會拒絕啟動）
 - `COOKIE_SECURE=false` → 改成 `true`
 
 `.env` 不在版控裡（`.gitignore` 排除），`git reset --hard`（deploy.ps1 會做）不會動到它。

@@ -38,10 +38,17 @@ jobs:
       # GitHub Actions' mysql service container doesn't support mounting a
       # custom docker-entrypoint-initdb.d script, unlike docker-compose.dev.yml
       # locally -- load the same schema file by hand instead.
-      - name: Load schema_reference.sql
+      # The two seed files are needed too: the generic-grid tests read their
+      # field definitions from console_grids/console_fields
+      # (console_config_seed.sql), and the furnace / anneal-report tests expect
+      # the made-up rows in dev_seed.sql. On a schema-only database those tests
+      # fail.
+      - name: Load schema and seed data
         run: |
           sudo apt-get install -y mysql-client
-          mysql -h127.0.0.1 -P3307 -uroot -pdevroot param_store < ../db/schema_reference.sql
+          mysql --default-character-set=utf8mb4 -h127.0.0.1 -P3307 -uroot -pdevroot param_store < ../db/schema_reference.sql
+          mysql --default-character-set=utf8mb4 -h127.0.0.1 -P3307 -uroot -pdevroot param_store < ../db/console_config_seed.sql
+          mysql --default-character-set=utf8mb4 -h127.0.0.1 -P3307 -uroot -pdevroot param_store < ../db/dev_seed.sql
 
       - name: Alembic migrate
         env:

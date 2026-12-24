@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { formatDateTime } from "../format";
+import { actionTag } from "../changeActions";
+import { formatDateTime, isoDate } from "../format";
 
 describe("formatDateTime", () => {
   it("uses a fixed-width 24-hour layout", () => {
@@ -38,5 +39,20 @@ describe("formatDateTime", () => {
 
   it("shows text that is not a date as-is instead of 'Invalid Date'", () => {
     expect(formatDateTime("not a date")).toBe("not a date");
+  });
+});
+
+describe("isoDate", () => {
+  it("is the day on this computer's calendar, from midnight to midnight", () => {
+    expect(isoDate(new Date(2026, 0, 2, 0, 0, 0))).toBe("2026-01-02");
+    expect(isoDate(new Date(2026, 0, 2, 23, 59, 59))).toBe("2026-01-02");
+  });
+});
+
+describe("actionTag", () => {
+  it("stands out for a deletion, and copes with an action it doesn't know", () => {
+    expect(actionTag("刪除")).toBe("danger");
+    expect(actionTag("匯入")).toBe("info");
+    expect(actionTag("constructor")).toBe("info");
   });
 });

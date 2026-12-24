@@ -19,12 +19,11 @@ const SPACE_SEPARATED = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})/;
  *
  * The API sends naive ISO strings (no offset); `new Date()` reads those as
  * browser-local time, so the digits come out unchanged -- same as before this
- * helper existed. Which clock those digits are on is the backend's job, and
- * this function does not shift anything. (Known inconsistency: app_users.
- * last_login_at is written in UTC, the other timestamps use the database
- * server's clock, so on a UTC+8 server 最後登入 reads 8 hours early.) An empty
- * value gives `fallback`; a string that is not a date is returned as it came,
- * so odd data is shown rather than hidden behind "Invalid Date".
+ * helper existed. Which clock those digits are on is the backend's job (all
+ * of them are on the database server's), and this function does not shift
+ * anything. An empty value gives `fallback`; a string that is not a date is
+ * returned as it came, so odd data is shown rather than hidden behind
+ * "Invalid Date".
  */
 export function formatDateTime(value: string | number | Date | null | undefined, fallback = ""): string {
   if (value === null || value === undefined || value === "") return fallback;
@@ -34,4 +33,9 @@ export function formatDateTime(value: string | number | Date | null | undefined,
     `${d.getFullYear()}/${pad2(d.getMonth() + 1)}/${pad2(d.getDate())} ` +
     `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`
   );
+}
+
+/** "2026-12-21": the day on this computer's calendar, as the API takes it. */
+export function isoDate(d: Date = new Date()): string {
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 }

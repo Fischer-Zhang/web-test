@@ -1,326 +1,364 @@
 <script setup lang="ts">
-import type { AxiosError } from "axios";
 import { ElMessage } from "element-plus";
-import { computed, ref, watch } from "vue";
+import { computed, onMounted, ref, useTemplateRef } from "vue";
 import { useRoute } from "vue-router";
 
 import { apiClient } from "@/api/client";
-import type {
-  GridErrorDetail,
-  GridFieldSchema,
-  GridRowData,
-  GridSaveResult,
-  GridSchemaResponse,
-} from "@/types/api";
-import { formatDateTime } from "@/utils/format";
+import GridCell from "@/components/GridCell.vue";
+import HistoryLink from "@/components/HistoryLink.vue";
+import LoadProblem from "@/components/LoadProblem.vue";
+import SaveProblem from "@/components/SaveProblem.vue";
+import TreeCell from "@/components/TreeCell.vue";
+import { useGridTree } from "@/composables/useGridTree";
+import { useLoad } from "@/composables/useLoad";
+import { useReveal } from "@/composables/useReveal";
+import { type TableRow, useTableRows } from "@/composables/useTableRows";
+import { useUnsavedGuard } from "@/composables/useUnsavedGuard";
+import { useAuthStore } from "@/stores/auth";
+import { useGridsStore } from "@/stores/grids";
+import type { GridFieldSchema, GridRowsResponse, GridSaveResult, GridSchemaResponse } from "@/types/api";
+import { type ApiProblem, describeError } from "@/utils/apiError";
+import { type CellProblems, collectCellProblems } from "@/utils/cellProblems";
+import {
+  describeGridChanges,
+  gridColumns,
+  type GridRow,
+  isEditable,
+  isInactive,
+  loadedRow,
+  newRow,
+  planGridSave,
+  type RowFilter,
+  visibleRows,
+} from "@/utils/gridRows";
+import { NAME, treeColumns, type TreePlace } from "@/utils/gridTree";
+import type { SortOrder } from "@/utils/sortRows";
 
 // One component, driven entirely by console_grids/console_fields: this same
 // file renders all 7 generic grid pages (退火客製、金相局部表面、盤線型體、
 // 直棒型體、包裝方式、性質項目維護、R角大小). Adding an eighth later is a
-// config change, not a new component -- see db/business-rules.md.
+// config change, not a new component -- see db/business-rules.md. The rules
+// (what is a change, what is sent, which rows show) are in utils/gridRows.ts.
+//
+// AppLayout.vue mounts the page anew for every table, so nothing here has to
+// be reset when going from one to the next.
 
-interface GridRow extends Record<string, unknown> {
-  _isNew: boolean;
-  // Values exactly as loaded from the server; null for a brand-new,
-  // not-yet-saved row. Diffed against on save to decide what actually
-  // changed (mirrors Excel's hidden 快照 sheet).
-  _snapshot: GridRowData | null;
-}
+const HINTS: Record<string, string> = {
+  anneal_cus: "只有單一尺寸時，把尺寸填在上限，下限留白。",
+};
 
 const route = useRoute();
+const auth = useAuthStore();
+const tables = useGridsStore();
+
+const gridCode = String(route.params.code ?? "");
 const schema = ref<GridSchemaResponse | null>(null);
 const rows = ref<GridRow[]>([]);
-const loading = ref(true);
 const saving = ref(false);
-const saveErrors = ref<string[]>([]);
-const saveConflict = ref<{ conflicts: string[]; duplicates: string[] } | null>(null);
+const saveProblem = ref<ApiProblem | null>(null);
+const cellProblems = ref<CellProblems>(new Map());
+const warnings = ref<string[]>([]);
+const filter = ref<RowFilter>({ keyword: "", activeOnly: false, sortColumn: null, sortOrder: null });
+/** The row another page linked to, and what it said was its key if there is no such row. */
+const focusUid = ref<number | null>(null);
+const focusMissing = ref("");
 
-const gridCode = computed(() => String(route.params.code ?? ""));
-
-function cellText(v: unknown): string {
-  return v === null || v === undefined ? "" : String(v).trim();
-}
-
-function blankRow(fields: GridFieldSchema[]): GridRow {
-  const row: GridRow = { _isNew: true, _snapshot: null };
-  for (const f of fields) {
-    row[f.column_name] = f.data_type === "A" ? "啟用" : "";
-  }
-  return row;
-}
-
-async function load(): Promise<void> {
-  loading.value = true;
-  saveErrors.value = [];
-  saveConflict.value = null;
-  try {
+const { loading, problem, load } = useLoad(
+  async () => {
     const [schemaResp, rowsResp] = await Promise.all([
-      apiClient.get<GridSchemaResponse>(`/grids/${gridCode.value}/schema`),
-      apiClient.get<{ rows: GridRowData[] }>(`/grids/${gridCode.value}`),
+      apiClient.get<GridSchemaResponse>(`/grids/${gridCode}/schema`),
+      apiClient.get<GridRowsResponse>(`/grids/${gridCode}`),
     ]);
-    schema.value = schemaResp.data;
-    rows.value = rowsResp.data.rows.map((r) => ({ ...r, _isNew: false, _snapshot: { ...r } }) as GridRow);
-  } finally {
-    loading.value = false;
+    return { schema: schemaResp.data, rows: rowsResp.data.rows };
+  },
+  (data) => {
+    schema.value = data.schema;
+    rows.value = data.rows.map(loadedRow);
+    saveProblem.value = null;
+    cellProblems.value = new Map();
+  },
+);
+const reveal = useReveal(useTemplateRef("tableCard"));
+
+onMounted(async () => {
+  const key = String(route.query.focus ?? "");
+  if (!(await load()) || !key) return;
+  const linked = rows.value.find((r) => r.loaded?._record_key === key);
+  if (!linked) {
+    focusMissing.value = key;
+    return;
   }
+  focusUid.value = linked.uid;
+  void reveal(`.row-${linked.uid}`, { focus: false });
+});
+
+const fields = computed<GridFieldSchema[]>(() => schema.value?.fields ?? []);
+const tableName = computed(() => tables.grids.find((g) => g.grid_code === gridCode)?.table_name ?? "");
+const tree = useGridTree(fields, rows, filter);
+const { isTree } = tree;
+const columns = computed(() => {
+  const all = gridColumns(fields.value, rows.value);
+  return isTree.value ? treeColumns(all) : all;
+});
+// Sorted by a column, the levels no longer mean anything.
+const showsTree = computed(() => isTree.value && !filter.value.sortOrder);
+const shownRows = useTableRows(() =>
+  showsTree.value ? tree.shown() : visibleRows(fields.value, rows.value, filter.value),
+);
+const hasStatus = computed(() => fields.value.some((f) => f.data_type === "A"));
+const hasNewRows = computed(() => rows.value.some((r) => r.loaded === null));
+const changes = computed(() => describeGridChanges(fields.value, rows.value));
+
+const { confirmDiscard } = useUnsavedGuard(() => changes.value);
+
+// el-table hands what it was given back to its slots and callbacks untyped.
+const asRow = (item: unknown): GridRow => (item as TableRow<GridRow>).row;
+
+function rowClass({ row }: { row: unknown }): string {
+  const r = asRow(row);
+  const state = r.loaded === null ? "row-new" : isInactive(r) ? "row-inactive" : "";
+  return `row-${r.uid} ${state} ${r.uid === focusUid.value ? "row-focus" : ""}`;
 }
 
-watch(gridCode, load, { immediate: true });
-
-function fieldLabel(field: GridFieldSchema): string {
-  return field.is_required ? `${field.label} *` : field.label;
-}
-
-// el-table's #default="{ row }" slot type doesn't propagate the GridRow
-// generic through the globally auto-imported <el-table> tag (it comes
-// through as Element Plus's own loose DefaultRow instead), so these take
-// the same Record<string, unknown> shape GridRow extends rather than GridRow
-// itself -- avoids a cast in every template call site for a distinction
-// (the _isNew/_snapshot meta fields) that's only ever read via bracket
-// access below anyway.
-function isEditable(field: GridFieldSchema, row: Record<string, unknown>): boolean {
-  if (field.edit_mode === "N") return false;
-  if (field.edit_mode === "NEW") return row._isNew === true;
-  return true;
-}
-
-function displayValue(field: GridFieldSchema, row: Record<string, unknown>): string {
-  const v = row[field.column_name];
-  if (v === null || v === undefined || v === "") return "";
-  if (field.column_name.endsWith("_at")) return formatDateTime(String(v));
-  return String(v);
+function onSort({ prop, order }: { prop: string | null; order: SortOrder }): void {
+  filter.value.sortColumn = prop;
+  filter.value.sortOrder = order;
 }
 
 function addRow(): void {
-  if (!schema.value) return;
-  rows.value.push(blankRow(schema.value.fields));
+  const row = newRow(fields.value);
+  rows.value.push(row);
+  void reveal(`.row-${row.uid}`);
 }
 
-function removeNewRow(row: Record<string, unknown>): void {
-  rows.value = rows.value.filter((r) => r !== row);
-}
-
-function buildSaveRows(): { is_new: boolean; values: GridRowData; snapshot?: GridRowData }[] {
-  if (!schema.value) return [];
-  const insertFields = schema.value.fields.filter((f) => f.edit_mode === "Y" || f.edit_mode === "NEW");
-  const updateFields = schema.value.fields.filter((f) => f.edit_mode === "Y");
-  const keyFields = schema.value.fields.filter((f) => f.is_key);
-
-  const out: { is_new: boolean; values: GridRowData; snapshot?: GridRowData }[] = [];
-  for (const row of rows.value) {
-    if (row._isNew) {
-      const hasValue = insertFields.some(
-        (f) => f.data_type !== "A" && cellText(row[f.column_name]) !== "",
-      );
-      if (!hasValue) continue;
-      const values: GridRowData = {};
-      for (const f of insertFields) values[f.column_name] = row[f.column_name] as string | number | null;
-      out.push({ is_new: true, values });
-    } else if (row._snapshot) {
-      const changed = updateFields.some(
-        (f) => cellText(row[f.column_name]) !== cellText(row._snapshot?.[f.column_name]),
-      );
-      if (!changed) continue;
-      const values: GridRowData = {};
-      for (const f of updateFields) values[f.column_name] = row[f.column_name] as string | number | null;
-      const snapshot: GridRowData = {};
-      for (const f of [...keyFields, ...updateFields]) {
-        snapshot[f.column_name] = row._snapshot[f.column_name];
-      }
-      out.push({ is_new: false, values, snapshot });
-    }
-  }
-  return out;
+function addToTree(from: GridRow, place: TreePlace): void {
+  const row = tree.add(from, place);
+  if (row) void reveal(`.row-${row.uid} .tree-cell`);
 }
 
 async function onSave(): Promise<void> {
-  const payloadRows = buildSaveRows();
-  saveErrors.value = [];
-  saveConflict.value = null;
-  if (payloadRows.length === 0) {
-    ElMessage.info("沒有任何變更。");
-    return;
-  }
+  const plan = planGridSave(fields.value, rows.value);
+  if (plan.rows.length === 0) return;
   saving.value = true;
+  saveProblem.value = null;
+  warnings.value = [];
   try {
-    const resp = await apiClient.post<GridSaveResult>(`/grids/${gridCode.value}`, { rows: payloadRows });
-    ElMessage.success(`已儲存：新增 ${resp.data.inserted} 筆、修改 ${resp.data.updated} 筆。`);
+    const { data } = await apiClient.post<GridSaveResult>(`/grids/${gridCode}`, { rows: plan.rows });
+    ElMessage.success(`已儲存：新增 ${data.inserted} 筆、修改 ${data.updated} 筆。`);
+    warnings.value = data.warnings;
     await load();
   } catch (err) {
-    const axiosErr = err as AxiosError<{ detail?: GridErrorDetail }>;
-    const detail = axiosErr.response?.data?.detail;
-    if (axiosErr.response?.status === 422 && detail?.errors) {
-      saveErrors.value = detail.errors;
-    } else if (axiosErr.response?.status === 409 && detail) {
-      saveConflict.value = { conflicts: detail.conflicts ?? [], duplicates: detail.duplicates ?? [] };
-    } else {
-      ElMessage.error("儲存失敗，請稍後再試。");
-    }
+    saveProblem.value = describeError(err);
+    cellProblems.value = collectCellProblems(
+      saveProblem.value.issues,
+      plan.uids,
+      (uid, column) => rows.value.find((r) => r.uid === uid)?.values[column],
+    );
+    void reveal(".edit-cell.is-wrong");
   } finally {
     saving.value = false;
   }
 }
 
 async function onDiscard(): Promise<void> {
-  await load();
+  if (await confirmDiscard()) await load();
 }
 </script>
 
 <template>
   <div v-loading="loading">
-    <template v-if="schema">
+    <LoadProblem
+      :problem="problem"
+      @retry="load"
+    />
+    <template v-if="schema && !problem">
       <div class="page-header">
         <div>
           <h2>{{ schema.title }}</h2>
-          <p
-            v-if="schema.subtitle"
-            class="page-hint"
-          >
+          <p class="page-hint">
             {{ schema.subtitle }}
-          </p>
-          <p
-            v-else
-            class="page-hint"
-          >
-            有輸入框的欄位可直接修改，* 為必填。新增列先填資料，按「儲存變更」才會真的寫入資料庫。
+            <template v-if="auth.canEdit">
+              有輸入框的欄位可以直接修改，* 為必填；按「儲存」才會寫入資料庫。
+            </template>
+            {{ HINTS[gridCode] }}
+            點「最後修改時間」可以看那一筆的修改紀錄。
           </p>
         </div>
-        <div class="page-actions">
+        <div
+          v-if="auth.canEdit"
+          class="page-actions"
+        >
           <el-button @click="addRow">
             新增一列
           </el-button>
-          <el-button @click="onDiscard">
+          <el-button
+            :disabled="!changes"
+            @click="onDiscard"
+          >
             放棄修改
           </el-button>
           <el-button
             type="primary"
+            :disabled="!changes"
             :loading="saving"
             @click="onSave"
           >
-            儲存變更
+            {{ changes ? `儲存（${changes}）` : "儲存" }}
           </el-button>
         </div>
       </div>
 
+      <SaveProblem
+        :problem="saveProblem"
+        @reload="load"
+      />
       <el-alert
-        v-if="saveErrors.length"
-        type="error"
-        show-icon
-        title="請修正以下問題後再儲存："
-        class="save-alert"
-      >
-        <ul>
-          <li
-            v-for="(e, i) in saveErrors"
-            :key="i"
-          >
-            {{ e }}
-          </li>
-        </ul>
-      </el-alert>
-
-      <el-alert
-        v-if="saveConflict && saveConflict.conflicts.length"
+        v-if="focusMissing"
         type="warning"
         show-icon
-        title="以下資料在你編輯期間已被其他人修改（或已刪除），這次沒有儲存任何資料："
-        class="save-alert"
-      >
-        <ul>
-          <li
-            v-for="(c, i) in saveConflict.conflicts"
-            :key="i"
-          >
-            {{ c }}
-          </li>
-        </ul>
-        <p>請按「放棄修改」重新載入後再改。</p>
-      </el-alert>
-
+        :title="`找不到「${focusMissing}」，可能已經改名或刪除。`"
+        class="notice"
+        @close="focusMissing = ''"
+      />
       <el-alert
-        v-if="saveConflict && saveConflict.duplicates.length"
-        type="warning"
+        v-if="warnings.length"
+        type="info"
         show-icon
-        title="以下資料和現有資料重複，這次沒有儲存任何資料："
-        class="save-alert"
+        title="已儲存。另外請留意："
+        class="notice"
+        @close="warnings = []"
       >
         <ul>
           <li
-            v-for="(d, i) in saveConflict.duplicates"
-            :key="i"
+            v-for="w in warnings"
+            :key="w"
           >
-            {{ d }}
+            {{ w }}
           </li>
         </ul>
       </el-alert>
 
-      <div class="surface-card table-card">
+      <div
+        ref="tableCard"
+        class="surface-card table-card"
+      >
+        <div class="table-tools">
+          <el-input
+            v-model="filter.keyword"
+            placeholder="搜尋這張表…"
+            clearable
+            style="width: 260px"
+          />
+          <el-checkbox
+            v-if="hasStatus"
+            v-model="filter.activeOnly"
+          >
+            只看啟用中
+          </el-checkbox>
+          <span v-if="showsTree && !filter.keyword">
+            <el-button
+              link
+              type="primary"
+              @click="tree.expandAll"
+            >
+              全部展開
+            </el-button>
+            <el-button
+              link
+              type="primary"
+              @click="tree.collapseAll"
+            >
+              全部收合
+            </el-button>
+          </span>
+          <span class="row-count">
+            {{ shownRows.length === rows.length ? `共 ${rows.length} 筆` : `顯示 ${shownRows.length}／${rows.length} 筆` }}
+          </span>
+        </div>
         <el-table
-          :data="rows"
+          :data="shownRows"
+          row-key="uid"
+          :row-class-name="rowClass"
           size="small"
           border
-          max-height="640"
+          :empty-text="rows.length ? '沒有符合條件的資料' : '還沒有任何資料'"
+          max-height="calc(100vh - 290px)"
           style="width: 100%"
+          @sort-change="onSort"
         >
           <el-table-column
-            v-for="field in schema.fields"
+            v-for="{ field, width, pinned } in columns"
             :key="field.column_name"
-            :label="fieldLabel(field)"
-            min-width="130"
+            :prop="field.column_name"
+            :label="field.is_required && auth.canEdit ? `${field.label} *` : field.label"
+            :min-width="width"
+            :fixed="pinned ? 'left' : undefined"
+            sortable="custom"
           >
             <template #default="{ row }">
-              <template v-if="!isEditable(field, row)">
-                <span class="ro-cell">{{ displayValue(field, row) }}</span>
-              </template>
-              <el-select
-                v-else-if="field.data_type === 'A'"
-                v-model="row[field.column_name]"
-                size="small"
+              <HistoryLink
+                v-if="field.column_name === 'updated_at' && asRow(row).loaded"
+                :table="tableName"
+                :record-key="String(asRow(row).loaded?._record_key)"
+                :at="String(asRow(row).loaded?.updated_at ?? '')"
+              />
+              <TreeCell
+                v-else-if="showsTree && field.column_name === NAME"
+                :depth="tree.nodeOf.value.get(asRow(row).uid)?.depth ?? 1"
+                :has-children="!filter.keyword && !!tree.nodeOf.value.get(asRow(row).uid)?.hasChildren"
+                :collapsed="tree.isCollapsed(asRow(row))"
+                @toggle="tree.toggle(asRow(row))"
               >
-                <el-option
-                  label="啟用"
-                  value="啟用"
+                <GridCell
+                  :field="field"
+                  :row="asRow(row)"
+                  :editable="auth.canEdit && isEditable(field, asRow(row))"
+                  :problems="cellProblems"
                 />
-                <el-option
-                  label="停用"
-                  value="停用"
-                />
-              </el-select>
-              <el-select
-                v-else-if="field.list_values"
-                v-model="row[field.column_name]"
-                size="small"
-                clearable
-              >
-                <el-option
-                  v-for="v in field.list_values"
-                  :key="v"
-                  :label="v"
-                  :value="v"
-                />
-              </el-select>
-              <el-input
+              </TreeCell>
+              <GridCell
                 v-else
-                v-model="row[field.column_name]"
-                size="small"
+                :field="field"
+                :row="asRow(row)"
+                :editable="auth.canEdit && isEditable(field, asRow(row))"
+                :problems="cellProblems"
+                @edited="tree.onEdited(asRow(row), field.column_name)"
               />
             </template>
           </el-table-column>
           <el-table-column
+            v-if="auth.canEdit && (isTree || hasNewRows)"
             label=""
-            width="70"
+            :width="(isTree ? 128 : 24) + (hasNewRows ? 40 : 0)"
             fixed="right"
           >
             <template #default="{ row }">
-              <el-button
-                v-if="row._isNew"
-                link
-                type="danger"
-                size="small"
-                @click="removeNewRow(row)"
+              <template v-if="isTree">
+                <button
+                  type="button"
+                  class="row-action"
+                  title="在這個項目底下新增一筆"
+                  @click="addToTree(asRow(row), 'child')"
+                >
+                  ＋子項目
+                </button>
+                <button
+                  type="button"
+                  class="row-action"
+                  title="新增一筆和這個項目同一層的"
+                  @click="addToTree(asRow(row), 'sibling')"
+                >
+                  ＋同層
+                </button>
+              </template>
+              <button
+                v-if="asRow(row).loaded === null"
+                type="button"
+                class="row-action is-danger"
+                @click="tree.removeNew(asRow(row))"
               >
                 移除
-              </el-button>
+              </button>
             </template>
           </el-table-column>
         </el-table>
@@ -328,19 +366,3 @@ async function onDiscard(): Promise<void> {
     </template>
   </div>
 </template>
-
-<style scoped>
-.save-alert {
-  margin-bottom: 12px;
-}
-.save-alert ul {
-  margin: 4px 0;
-  padding-left: 20px;
-}
-.table-card {
-  padding: 16px;
-}
-.ro-cell {
-  color: #606266;
-}
-</style>

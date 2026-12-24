@@ -1,600 +1,473 @@
 <script setup lang="ts">
-import type { AxiosError } from "axios";
-import { ElMessage } from "element-plus";
-import { computed, reactive, ref, watch } from "vue";
+import { ElMessage, ElMessageBox } from "element-plus";
+import { computed, h, onMounted, ref, useTemplateRef } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import { apiClient } from "@/api/client";
-import type {
-  AnnealingDetail,
-  AnnealingPayload,
-  CompositionPayload,
-  SteelGradeDetail,
-  SteelGradeErrorDetail,
-  SteelGradeSaveRequest,
-  SteelGradeSaveResult,
-} from "@/types/api";
+import EditCell from "@/components/EditCell.vue";
+import HistoryLink from "@/components/HistoryLink.vue";
+import LoadProblem from "@/components/LoadProblem.vue";
+import NumberInput from "@/components/NumberInput.vue";
+import SaveProblem from "@/components/SaveProblem.vue";
+import SuggestInput from "@/components/SuggestInput.vue";
+import { useLoad } from "@/composables/useLoad";
+import { useReveal } from "@/composables/useReveal";
+import { useUnsavedGuard } from "@/composables/useUnsavedGuard";
+import { useAuthStore } from "@/stores/auth";
+import type { AnnealingPayload, SteelGradeDetail, SteelGradeSaveResult } from "@/types/api";
+import { type ApiProblem, describeError } from "@/utils/apiError";
+import { cellProblem, type CellProblems } from "@/utils/cellProblems";
+import {
+  type BasicColumn,
+  blankForm,
+  type CompositionRow,
+  compositionText,
+  describeGradeChanges,
+  describeGradeDeletions,
+  fieldText,
+  formOf,
+  type GradeForm,
+  gradeProblems,
+  isFieldChanged,
+  newComposition,
+  planGradeSave,
+} from "@/utils/steelForm";
 
-interface CompositionRow {
-  element: string;
-  min_pct: number | null;
-  max_pct: number | null;
-  raw_text: string | null;
-  // A row loaded from the server keeps its exact raw_text until the user
-  // actually edits min/max -- only then is it re-derived (db/business-
-  // rules.md §8: "沒改過的元素保留原始文字寫法"). A brand-new row has
-  // nothing original to preserve, so it starts touched.
-  touched: boolean;
-}
+// The rules (what is a change, what is sent, which box a complaint belongs
+// to) are in utils/steelForm.ts. AppLayout.vue mounts the page anew for every
+// grade, so nothing here has to be reset when going from one to the next.
+
+type AnnealingNumber = Exclude<keyof AnnealingPayload, "anneal_type">;
+
+const ANNEALING_FIELDS: { column: AnnealingNumber; label: string; required?: boolean }[] = [
+  { column: "hold_temp", label: "保溫溫度 ℃", required: true },
+  { column: "hold_hours", label: "保溫時數 hr" },
+  { column: "ac1_temp", label: "AC1 溫度 ℃" },
+  { column: "heat_rate", label: "升溫速率 ℃/hr", required: true },
+  { column: "cool_rate", label: "爐冷速率 ℃/hr", required: true },
+  { column: "cool_to_temp", label: "爐冷至溫度 ℃", required: true },
+  { column: "hrb_min", label: "HRB 下限" },
+  { column: "hrb_max", label: "HRB 上限" },
+];
 
 const route = useRoute();
 const router = useRouter();
+const auth = useAuthStore();
 
-const gradeId = computed(() => (route.params.id ? Number(route.params.id) : null));
-const isNew = computed(() => gradeId.value === null);
+const gradeId = route.params.id ? Number(route.params.id) : null;
+const isNew = gradeId === null;
 
-const loading = ref(false);
+const lookups = ref({
+  standards: [] as string[],
+  categories: [] as string[],
+  annealTypes: [] as string[],
+  elements: [] as string[],
+  statuses: [] as string[],
+});
+const detail = ref<SteelGradeDetail | null>(null);
+/** What is in the database, in the same shape as `form`; null for a new grade. */
+const loaded = ref<GradeForm | null>(null);
+const form = ref<GradeForm>(blankForm());
+const ready = ref(false);
 const saving = ref(false);
-const saveErrors = ref<string[]>([]);
-const conflictMessage = ref("");
+const saveProblem = ref<ApiProblem | null>(null);
+const fieldProblems = ref<CellProblems>(new Map());
+/** Set once a new grade is stored, on the way to its own page. */
+const created = ref(false);
 
-const standards = ref<string[]>([]);
-const categories = ref<string[]>([]);
-const annealTypes = ref<string[]>([]);
-const elements = ref<string[]>([]);
-const statuses = ref<string[]>([]);
+const { loading, problem, load } = useLoad(
+  async () => {
+    const lookup = async (name: string): Promise<string[]> => (await apiClient.get<string[]>(`/lookups/${name}`)).data;
+    const [standards, categories, annealTypes, elements, statuses, grade] = await Promise.all([
+      lookup("standards"),
+      lookup("categories"),
+      lookup("anneal-types"),
+      lookup("elements"),
+      lookup("statuses"),
+      isNew ? null : apiClient.get<SteelGradeDetail>(`/steel-grades/${gradeId}`),
+    ]);
+    return { lookups: { standards, categories, annealTypes, elements, statuses }, grade: grade?.data ?? null };
+  },
+  (data) => {
+    lookups.value = data.lookups;
+    detail.value = data.grade;
+    const fresh = data.grade ? formOf(data.grade) : null;
+    loaded.value = fresh;
+    form.value = fresh ? structuredClone(fresh) : blankForm();
+    saveProblem.value = null;
+    fieldProblems.value = new Map();
+    ready.value = true;
+  },
+);
 
-const form = reactive({
-  code: "" as string,
-  standard: "" as string,
-  category: "" as string,
-  subcategory: "" as string,
-  name: "" as string,
-  short_name: "" as string,
-  other_elements: "" as string,
-  characteristics: "" as string,
-  remarks: "" as string,
-  status: "使用中" as string,
+const reveal = useReveal(useTemplateRef("sections"));
+
+onMounted(async () => {
+  if ((await load()) && route.query.section) void reveal(`.section-${String(route.query.section)}`, { focus: false });
 });
-const version = ref<number | null>(null);
-const compositions = ref<CompositionRow[]>([]);
-const hasAnnealing = ref(false);
-const annealing = reactive<AnnealingPayload>({
-  ac1_temp: null,
-  anneal_type: null,
-  hold_temp: 0,
-  hold_hours: null,
-  heat_rate: 0,
-  cool_rate: 0,
-  cool_to_temp: 0,
-  hrb_min: null,
-  hrb_max: null,
-});
-// Read-only STORED GENERATED values, shown once loaded from the server --
-// never sent back, and not recomputed locally (the formulas in
-// db/schema_reference.sql are only a best-effort guess, see its header).
-const computedAnnealing = ref<Pick<AnnealingDetail, "heat_hours" | "cool_hours" | "hrb_center"> | null>(null);
 
-function blankCompositionRow(): CompositionRow {
-  return { element: "", min_pct: null, max_pct: null, raw_text: "", touched: true };
-}
+const changes = computed(() => (created.value ? "" : describeGradeChanges(form.value, loaded.value)));
+const { confirmDiscard } = useUnsavedGuard(() => changes.value);
 
-function formatRawText(minPct: number | null, maxPct: number | null): string {
-  if (minPct !== null && maxPct !== null) return `${minPct}-${maxPct}`;
-  if (maxPct !== null) return `≤${maxPct}`;
-  if (minPct !== null) return `≥${minPct}`;
-  return "";
-}
-
-// Loosely typed to Record<string, unknown>, not CompositionRow: el-table's
-// #default="{ row }" slot resolves to Element Plus's own loose DefaultRow
-// type rather than the generic, the same mismatch DynamicGridView.vue
-// documents for the same reason.
-function onBoundsChanged(row: Record<string, unknown>): void {
-  row.touched = true;
-  row.raw_text = formatRawText(row.min_pct as number | null, row.max_pct as number | null);
-}
-
-function addCompositionRow(): void {
-  compositions.value.push(blankCompositionRow());
-}
-
-function removeCompositionRow(row: Record<string, unknown>): void {
-  compositions.value = compositions.value.filter((r) => r !== row);
-}
-
-function compositionDisplayText(row: Record<string, unknown>): string {
-  if (row.touched) return formatRawText(row.min_pct as number | null, row.max_pct as number | null);
-  return (row.raw_text as string | null) ?? "";
-}
-
-function resetForNew(): void {
-  Object.assign(form, {
-    code: "",
-    standard: "",
-    category: "",
-    subcategory: "",
-    name: "",
-    short_name: "",
-    other_elements: "",
-    characteristics: "",
-    remarks: "",
-    status: "使用中",
-  });
-  version.value = null;
-  compositions.value = [blankCompositionRow()];
-  hasAnnealing.value = false;
-  computedAnnealing.value = null;
-}
-
-async function loadLookups(): Promise<void> {
-  const [s, c, a, e, st] = await Promise.all([
-    apiClient.get<string[]>("/lookups/standards"),
-    apiClient.get<string[]>("/lookups/categories"),
-    apiClient.get<string[]>("/lookups/anneal-types"),
-    apiClient.get<string[]>("/lookups/elements"),
-    apiClient.get<string[]>("/lookups/statuses"),
-  ]);
-  standards.value = s.data;
-  categories.value = c.data;
-  annealTypes.value = a.data;
-  elements.value = e.data;
-  statuses.value = st.data;
-}
-
-async function loadGrade(): Promise<void> {
-  if (gradeId.value === null) {
-    resetForNew();
-    return;
-  }
-  loading.value = true;
-  try {
-    const resp = await apiClient.get<SteelGradeDetail>(`/steel-grades/${gradeId.value}`);
-    const detail = resp.data;
-    Object.assign(form, {
-      code: detail.code ?? "",
-      standard: detail.standard,
-      category: detail.category,
-      subcategory: detail.subcategory ?? "",
-      name: detail.name,
-      short_name: detail.short_name ?? "",
-      other_elements: detail.other_elements ?? "",
-      characteristics: detail.characteristics ?? "",
-      remarks: detail.remarks ?? "",
-      status: detail.status,
-    });
-    version.value = detail.version;
-    compositions.value = detail.compositions.map((c) => ({ ...c, touched: false }));
-    if (detail.annealing) {
-      hasAnnealing.value = true;
-      const { heat_hours, cool_hours, hrb_center, ...rest } = detail.annealing;
-      Object.assign(annealing, rest);
-      computedAnnealing.value = { heat_hours, cool_hours, hrb_center };
-    } else {
-      hasAnnealing.value = false;
-      computedAnnealing.value = null;
-    }
-  } finally {
-    loading.value = false;
-  }
-}
-
-async function load(): Promise<void> {
-  await Promise.all([loadLookups(), loadGrade()]);
-}
-
-watch(gradeId, load, { immediate: true });
-
-function onToggleAnnealing(value: string | number | boolean): void {
-  if (!value) computedAnnealing.value = null;
-}
-
-function buildCompositionsPayload(): CompositionPayload[] {
-  return compositions.value
-    .filter((r) => r.element !== "" || r.min_pct !== null || r.max_pct !== null)
-    .map((r) => ({
-      element: r.element,
-      min_pct: r.min_pct,
-      max_pct: r.max_pct,
-      raw_text: r.touched ? formatRawText(r.min_pct, r.max_pct) : r.raw_text,
-    }));
-}
-
-async function onSubmit(): Promise<void> {
-  saveErrors.value = [];
-  conflictMessage.value = "";
-
-  const payload: SteelGradeSaveRequest = {
-    code: form.code || null,
-    standard: form.standard,
-    category: form.category,
-    subcategory: form.subcategory || null,
-    name: form.name,
-    short_name: form.short_name || null,
-    other_elements: form.other_elements || null,
-    characteristics: form.characteristics || null,
-    remarks: form.remarks || null,
-    status: form.status,
-    version: version.value,
-    compositions: buildCompositionsPayload(),
-    annealing: hasAnnealing.value ? { ...annealing } : null,
+/** Everything EditCell needs to know about one box. */
+function cell(path: string): {
+  editable: boolean;
+  text: string;
+  changed: boolean;
+  before: string;
+  problem: string;
+} {
+  const text = fieldText(form.value, path);
+  return {
+    editable: auth.canEdit,
+    text,
+    changed: isFieldChanged(form.value, loaded.value, path),
+    before: loaded.value ? fieldText(loaded.value, path) : "",
+    problem: cellProblem(fieldProblems.value, 0, path, text),
   };
+}
+const problemOf = (path: string): string => cell(path).problem;
 
-  saving.value = true;
+// el-table hands rows to its slots as loosely typed records.
+const asRow = (row: unknown): CompositionRow => row as CompositionRow;
+
+/** Excel may have stored an element this page's list doesn't know. */
+function elementOptions(row: CompositionRow): string[] {
+  const own = row.loaded?.element;
+  return own && !lookups.value.elements.includes(own) ? [own, ...lookups.value.elements] : lookups.value.elements;
+}
+
+function addComposition(): void {
+  const row = newComposition();
+  form.value.compositions.push(row);
+  void reveal(`.row-${row.uid}`);
+}
+
+function removeComposition(row: CompositionRow): void {
+  form.value.compositions = form.value.compositions.filter((c) => c.uid !== row.uid);
+}
+
+async function confirmDeletions(): Promise<boolean> {
+  const lines = describeGradeDeletions(form.value, loaded.value);
+  if (lines.length === 0) return true;
   try {
-    const resp = isNew.value
-      ? await apiClient.post<SteelGradeSaveResult>("/steel-grades", payload)
-      : await apiClient.put<SteelGradeSaveResult>(`/steel-grades/${gradeId.value}`, payload);
+    await ElMessageBox.confirm(
+      h(
+        "ul",
+        { style: "margin: 0; padding-left: 18px" },
+        lines.map((line) => h("li", line)),
+      ),
+      "這次儲存會刪除",
+      { type: "warning", confirmButtonText: "刪除並儲存", cancelButtonText: "取消", autofocus: false },
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function onSave(): Promise<void> {
+  const { payload, compositionUids } = planGradeSave(form.value, detail.value?.version ?? null);
+  if (!(await confirmDeletions())) return;
+  saving.value = true;
+  saveProblem.value = null;
+  try {
+    if (isNew) {
+      const { data } = await apiClient.post<SteelGradeSaveResult>("/steel-grades", payload);
+      created.value = true;
+      await router.replace({ name: "steel-grade-edit", params: { id: data.id } });
+    } else {
+      await apiClient.put<SteelGradeSaveResult>(`/steel-grades/${gradeId}`, payload);
+      await load();
+    }
     ElMessage.success("已儲存。");
-    if (isNew.value) {
-      await router.replace({ name: "steel-grade-edit", params: { id: resp.data.id } });
-    } else {
-      version.value = resp.data.version;
-      await loadGrade();
-    }
   } catch (err) {
-    const axiosErr = err as AxiosError<{ detail?: SteelGradeErrorDetail }>;
-    const detail = axiosErr.response?.data?.detail;
-    if (axiosErr.response?.status === 422 && detail?.errors) {
-      saveErrors.value = detail.errors;
-    } else if (axiosErr.response?.status === 409 && detail?.message) {
-      conflictMessage.value = detail.message;
-    } else {
-      ElMessage.error("儲存失敗，請稍後再試。");
-    }
+    saveProblem.value = describeError(err);
+    fieldProblems.value = gradeProblems(saveProblem.value.issues, form.value, compositionUids);
+    void reveal(".edit-cell.is-wrong");
   } finally {
     saving.value = false;
   }
 }
 
-async function onReload(): Promise<void> {
-  conflictMessage.value = "";
-  await loadGrade();
-}
-
-function onCancel(): void {
-  void router.push({ name: "steel-grades" });
+async function onDiscard(): Promise<void> {
+  if (await confirmDiscard()) await load();
 }
 </script>
 
 <template>
   <div v-loading="loading">
-    <div class="page-header">
-      <div>
-        <h2>{{ isNew ? "新增鋼種" : `編輯鋼種：${form.name}` }}</h2>
-        <p class="page-hint">
-          含化學成分、標準退火條件；儲存時整組一起比對版本，避免跟別人同時修改互相覆蓋。
-        </p>
-      </div>
-      <div class="page-actions">
-        <el-button @click="onCancel">
-          返回清單
-        </el-button>
-        <el-button
-          type="primary"
-          :loading="saving"
-          @click="onSubmit"
-        >
-          儲存
-        </el-button>
-      </div>
-    </div>
-
-    <el-alert
-      v-if="saveErrors.length"
-      type="error"
-      show-icon
-      title="請修正以下問題後再儲存："
-      class="save-alert"
-    >
-      <ul>
-        <li
-          v-for="(e, i) in saveErrors"
-          :key="i"
-        >
-          {{ e }}
-        </li>
-      </ul>
-    </el-alert>
-
-    <el-alert
-      v-if="conflictMessage"
-      type="warning"
-      show-icon
-      :title="conflictMessage"
-      class="save-alert"
-    >
-      <el-button
-        size="small"
-        @click="onReload"
-      >
-        重新載入最新資料
-      </el-button>
-    </el-alert>
-
-    <div class="surface-card section">
-      <h3 class="section-title">
-        基本資料
-      </h3>
-      <el-form
-        label-width="110px"
-        class="basic-form"
-      >
-        <div class="form-grid">
-          <el-form-item label="鋼種名稱 *">
-            <el-input v-model="form.name" />
-          </el-form-item>
-          <el-form-item label="代碼">
-            <el-input v-model="form.code" />
-          </el-form-item>
-          <el-form-item label="簡稱">
-            <el-input v-model="form.short_name" />
-          </el-form-item>
-          <el-form-item label="國籍規格 *">
-            <el-select
-              v-model="form.standard"
-              filterable
-              allow-create
-              default-first-option
-              style="width: 100%"
-            >
-              <el-option
-                v-for="s in standards"
-                :key="s"
-                :label="s"
-                :value="s"
+    <LoadProblem
+      :problem="problem"
+      @retry="load"
+    />
+    <template v-if="ready && !problem">
+      <div class="page-header">
+        <div>
+          <h2>{{ isNew ? "新增鋼種" : `鋼種 ${loaded?.basic.name}` }}</h2>
+          <p class="page-hint">
+            <template v-if="detail">
+              最後修改：{{ detail.updated_by }}，
+              <HistoryLink
+                table="steel_grades"
+                :record-key="detail.name"
+                :at="detail.updated_at"
               />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="類別 *">
-            <el-select
-              v-model="form.category"
-              filterable
-              allow-create
-              default-first-option
-              style="width: 100%"
-            >
-              <el-option
-                v-for="c in categories"
-                :key="c"
-                :label="c"
-                :value="c"
-              />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="子類別">
-            <el-input v-model="form.subcategory" />
-          </el-form-item>
-          <el-form-item label="使用狀態 *">
-            <el-select
-              v-model="form.status"
-              style="width: 100%"
-            >
-              <el-option
-                v-for="s in statuses"
-                :key="s"
-                :label="s"
-                :value="s"
-              />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="其他元素">
-            <el-input v-model="form.other_elements" />
-          </el-form-item>
-          <el-form-item label="特性">
-            <el-input v-model="form.characteristics" />
-          </el-form-item>
+            </template>
+            <template v-else>
+              * 為必填；化學成分至少要填一個元素。
+            </template>
+          </p>
         </div>
-        <el-form-item label="備註">
-          <el-input
-            v-model="form.remarks"
-            type="textarea"
-            :rows="2"
-          />
-        </el-form-item>
-      </el-form>
-    </div>
-
-    <div class="surface-card section">
-      <h3 class="section-title">
-        化學成分
-      </h3>
-      <el-table
-        :data="compositions"
-        size="small"
-        border
-      >
-        <el-table-column
-          label="元素"
-          width="120"
-        >
-          <template #default="{ row }">
-            <el-select
-              v-model="row.element"
-              size="small"
-            >
-              <el-option
-                v-for="e in elements"
-                :key="e"
-                :label="e"
-                :value="e"
-              />
-            </el-select>
-          </template>
-        </el-table-column>
-        <el-table-column
-          label="含量下限 %"
-          width="130"
-        >
-          <template #default="{ row }">
-            <el-input-number
-              v-model="row.min_pct"
-              :controls="false"
-              size="small"
-              style="width: 100%"
-              @change="onBoundsChanged(row)"
-            />
-          </template>
-        </el-table-column>
-        <el-table-column
-          label="含量上限 %"
-          width="130"
-        >
-          <template #default="{ row }">
-            <el-input-number
-              v-model="row.max_pct"
-              :controls="false"
-              size="small"
-              style="width: 100%"
-              @change="onBoundsChanged(row)"
-            />
-          </template>
-        </el-table-column>
-        <el-table-column label="顯示文字（存檔時會用到的文字）">
-          <template #default="{ row }">
-            {{ compositionDisplayText(row) }}
-          </template>
-        </el-table-column>
-        <el-table-column
-          label=""
-          width="70"
-        >
-          <template #default="{ row }">
+        <div class="page-actions">
+          <el-button @click="router.push({ name: 'steel-grades' })">
+            返回清單
+          </el-button>
+          <template v-if="auth.canEdit">
             <el-button
-              link
-              type="danger"
-              size="small"
-              @click="removeCompositionRow(row)"
+              :disabled="!changes"
+              @click="onDiscard"
             >
-              移除
+              放棄修改
+            </el-button>
+            <el-button
+              type="primary"
+              :disabled="!changes"
+              :loading="saving"
+              @click="onSave"
+            >
+              {{ changes && !isNew ? `儲存（${changes}）` : "儲存" }}
             </el-button>
           </template>
-        </el-table-column>
-      </el-table>
-      <el-button
-        class="add-row-btn"
-        @click="addCompositionRow"
-      >
-        新增元素
-      </el-button>
-    </div>
-
-    <div class="surface-card section">
-      <h3 class="section-title">
-        標準退火條件
-      </h3>
-      <el-checkbox
-        v-model="hasAnnealing"
-        class="anneal-toggle"
-        @change="onToggleAnnealing"
-      >
-        這個鋼種有設定標準退火條件
-      </el-checkbox>
-
-      <el-form
-        v-if="hasAnnealing"
-        label-width="140px"
-        class="basic-form anneal-form"
-      >
-        <div class="form-grid">
-          <el-form-item label="保溫溫度(℃) *">
-            <el-input-number
-              v-model="annealing.hold_temp"
-              :controls="false"
-              style="width: 100%"
-            />
-          </el-form-item>
-          <el-form-item label="保溫時數(hr)">
-            <el-input-number
-              v-model="annealing.hold_hours"
-              :controls="false"
-              style="width: 100%"
-            />
-          </el-form-item>
-          <el-form-item label="AC1溫度(℃)">
-            <el-input-number
-              v-model="annealing.ac1_temp"
-              :controls="false"
-              style="width: 100%"
-            />
-          </el-form-item>
-          <el-form-item label="退火型式">
-            <el-select
-              v-model="annealing.anneal_type"
-              filterable
-              allow-create
-              default-first-option
-              clearable
-              style="width: 100%"
-            >
-              <el-option
-                v-for="t in annealTypes"
-                :key="t"
-                :label="t"
-                :value="t"
-              />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="升溫速率(℃/hr) *">
-            <el-input-number
-              v-model="annealing.heat_rate"
-              :controls="false"
-              style="width: 100%"
-            />
-          </el-form-item>
-          <el-form-item label="爐冷速率(℃/hr) *">
-            <el-input-number
-              v-model="annealing.cool_rate"
-              :controls="false"
-              style="width: 100%"
-            />
-          </el-form-item>
-          <el-form-item label="爐冷至溫度(℃) *">
-            <el-input-number
-              v-model="annealing.cool_to_temp"
-              :controls="false"
-              style="width: 100%"
-            />
-          </el-form-item>
-          <el-form-item label="HRB下限">
-            <el-input-number
-              v-model="annealing.hrb_min"
-              :controls="false"
-              style="width: 100%"
-            />
-          </el-form-item>
-          <el-form-item label="HRB上限">
-            <el-input-number
-              v-model="annealing.hrb_max"
-              :controls="false"
-              style="width: 100%"
-            />
-          </el-form-item>
         </div>
-        <p
-          v-if="computedAnnealing"
-          class="computed-hint"
-        >
-          資料庫自動算出：升溫時數 {{ computedAnnealing.heat_hours ?? "—" }} h、
-          爐冷時數 {{ computedAnnealing.cool_hours ?? "—" }} h、
-          HRB中心 {{ computedAnnealing.hrb_center ?? "—" }}
-          （存檔後會依新的數值重新計算）
-        </p>
-      </el-form>
-    </div>
+      </div>
+
+      <SaveProblem
+        :problem="saveProblem"
+        @reload="load"
+      />
+
+      <div ref="sections">
+        <div class="surface-card section">
+          <h3 class="section-title">
+            基本資料
+          </h3>
+          <el-form
+            label-width="130px"
+            require-asterisk-position="right"
+            class="form-grid"
+            @submit.prevent
+          >
+            <el-form-item
+              v-for="f in [
+                { column: 'name', label: '鋼種名稱', required: true },
+                { column: 'code', label: '代碼' },
+                { column: 'short_name', label: '簡稱' },
+                { column: 'standard', label: '國籍規格', required: true, suggest: lookups.standards },
+                { column: 'category', label: '類別', required: true, suggest: lookups.categories },
+                { column: 'subcategory', label: '子類別' },
+                { column: 'status', label: '使用狀態', required: true, choose: lookups.statuses },
+                { column: 'other_elements', label: '其他元素' },
+                { column: 'characteristics', label: '特性' },
+                { column: 'remarks', label: '備註', multiline: true },
+              ] as {
+                column: BasicColumn;
+                label: string;
+                required?: boolean;
+                suggest?: string[];
+                choose?: string[];
+                multiline?: boolean;
+              }[]"
+              :key="f.column"
+              :label="f.label"
+              :required="f.required && auth.canEdit"
+              :error="problemOf(f.column)"
+              :class="{ 'whole-row': f.multiline }"
+            >
+              <EditCell v-bind="cell(f.column)">
+                <SuggestInput
+                  v-if="f.suggest"
+                  v-model="form.basic[f.column]"
+                  :options="f.suggest"
+                />
+                <el-select
+                  v-else-if="f.choose"
+                  v-model="form.basic[f.column]"
+                >
+                  <el-option
+                    v-for="o in f.choose"
+                    :key="o"
+                    :label="o"
+                    :value="o"
+                  />
+                </el-select>
+                <el-input
+                  v-else
+                  v-model="form.basic[f.column]"
+                  :type="f.multiline ? 'textarea' : 'text'"
+                  :rows="2"
+                />
+              </EditCell>
+            </el-form-item>
+          </el-form>
+        </div>
+
+        <div class="surface-card section section-compositions">
+          <h3 class="section-title">
+            化學成分
+          </h3>
+          <el-table
+            :data="form.compositions"
+            row-key="uid"
+            :row-class-name="({ row }: { row: unknown }) => `row-${asRow(row).uid}`"
+            size="small"
+            border
+            empty-text="還沒有任何元素"
+            class="compositions"
+          >
+            <el-table-column
+              :label="auth.canEdit ? '元素 *' : '元素'"
+              width="130"
+            >
+              <template #default="{ row }">
+                <EditCell v-bind="cell(`compositions.${asRow(row).uid}.element`)">
+                  <el-select
+                    v-model="asRow(row).element"
+                    size="small"
+                    filterable
+                    placeholder=""
+                    aria-label="元素"
+                  >
+                    <el-option
+                      v-for="e in elementOptions(asRow(row))"
+                      :key="e"
+                      :label="e"
+                      :value="e"
+                    />
+                  </el-select>
+                </EditCell>
+              </template>
+            </el-table-column>
+            <el-table-column
+              v-for="side in [
+                { column: 'min_pct', label: '含量下限 %' },
+                { column: 'max_pct', label: '含量上限 %' },
+              ] as const"
+              :key="side.column"
+              :label="side.label"
+              width="130"
+            >
+              <template #default="{ row }">
+                <EditCell v-bind="cell(`compositions.${asRow(row).uid}.${side.column}`)">
+                  <NumberInput
+                    v-model="asRow(row)[side.column]"
+                    size="small"
+                    :label="side.label"
+                  />
+                </EditCell>
+              </template>
+            </el-table-column>
+            <el-table-column
+              label="顯示文字"
+              min-width="160"
+            >
+              <template #default="{ row }">
+                {{ compositionText(asRow(row)) }}
+              </template>
+            </el-table-column>
+            <el-table-column
+              v-if="auth.canEdit"
+              label=""
+              width="64"
+            >
+              <template #default="{ row }">
+                <el-button
+                  link
+                  type="danger"
+                  size="small"
+                  @click="removeComposition(asRow(row))"
+                >
+                  移除
+                </el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+          <el-button
+            v-if="auth.canEdit"
+            class="add-row"
+            @click="addComposition"
+          >
+            新增元素
+          </el-button>
+        </div>
+
+        <div class="surface-card section section-annealing">
+          <h3 class="section-title">
+            標準退火條件
+          </h3>
+          <el-checkbox
+            v-if="auth.canEdit"
+            v-model="form.hasAnnealing"
+            class="anneal-toggle"
+          >
+            這個鋼種有標準退火條件
+          </el-checkbox>
+          <p
+            v-else-if="!form.hasAnnealing"
+            class="page-hint"
+          >
+            沒有設定。
+          </p>
+          <template v-if="form.hasAnnealing">
+            <el-form
+              label-width="130px"
+              require-asterisk-position="right"
+              class="form-grid"
+              @submit.prevent
+            >
+              <el-form-item
+                label="退火型式"
+                :error="problemOf('annealing.anneal_type')"
+              >
+                <EditCell v-bind="cell('annealing.anneal_type')">
+                  <SuggestInput
+                    v-model="form.annealing.anneal_type"
+                    :options="lookups.annealTypes"
+                  />
+                </EditCell>
+              </el-form-item>
+              <el-form-item
+                v-for="f in ANNEALING_FIELDS"
+                :key="f.column"
+                :label="f.label"
+                :required="f.required && auth.canEdit"
+                :error="problemOf(`annealing.${f.column}`)"
+              >
+                <EditCell v-bind="cell(`annealing.${f.column}`)">
+                  <NumberInput v-model="form.annealing[f.column]" />
+                </EditCell>
+              </el-form-item>
+            </el-form>
+            <p
+              v-if="detail?.annealing"
+              class="page-hint"
+            >
+              資料庫自動算出：升溫時數 {{ detail.annealing.heat_hours ?? "—" }} h、
+              爐冷時數 {{ detail.annealing.cool_hours ?? "—" }} h、
+              HRB 中心 {{ detail.annealing.hrb_center ?? "—" }}（存檔後會依新的數值重新計算）
+            </p>
+          </template>
+        </div>
+      </div>
+    </template>
   </div>
 </template>
 
 <style scoped>
-.save-alert {
-  margin-bottom: 16px;
-}
-.save-alert ul {
-  margin: 4px 0;
-  padding-left: 20px;
-}
 .section {
   margin-bottom: 16px;
+  /* When scrolled to: below the menu, which stays in place. */
+  scroll-margin: 72px 0 16px;
 }
 .section-title {
   margin: 0 0 16px;
@@ -602,30 +475,27 @@ function onCancel(): void {
   font-weight: 600;
   color: #1a2433;
 }
-.basic-form {
-  max-width: 900px;
-}
 .form-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   column-gap: 16px;
+  max-width: 1080px;
 }
-@media (max-width: 900px) {
+.whole-row {
+  grid-column: 1 / -1;
+}
+@media (max-width: 1000px) {
   .form-grid {
     grid-template-columns: repeat(2, 1fr);
   }
 }
-.add-row-btn {
+.compositions {
+  max-width: 640px;
+}
+.add-row {
   margin-top: 12px;
 }
 .anneal-toggle {
-  margin-bottom: 16px;
-}
-.anneal-form {
-  margin-top: 4px;
-}
-.computed-hint {
-  color: #909399;
-  font-size: 13px;
+  margin-bottom: 12px;
 }
 </style>

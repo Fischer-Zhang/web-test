@@ -1,27 +1,21 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, watch } from "vue";
+import { useRoute } from "vue-router";
 
+import NavMenu from "@/components/NavMenu.vue";
 import UserMenu from "@/components/UserMenu.vue";
 import { useAuthStore } from "@/stores/auth";
+import { useGridsStore } from "@/stores/grids";
+import { isCurrent, navEntries } from "@/utils/navigation";
 
+const route = useRoute();
 const auth = useAuthStore();
+const tables = useGridsStore();
 
-const BASE_NAV_ITEMS = [
-  { to: "/param-console", label: "主控台", exact: true },
-  { to: "/param-console/overview", label: "總覽", exact: false },
-  { to: "/param-console/steel-grades", label: "鋼種清單", exact: false },
-  { to: "/param-console/tolerances", label: "公差清單", exact: false },
-  { to: "/param-console/furnace-groups", label: "併爐分組", exact: false },
-  { to: "/param-console/anneal-report", label: "退火規範", exact: false },
-  { to: "/param-console/change-log", label: "修改紀錄", exact: false },
-  { to: "/param-console/grids", label: "通用表格", exact: false },
-];
+const entries = computed(() => navEntries(tables.grids, auth.user?.role === "admin"));
 
-const NAV_ITEMS = computed(() =>
-  auth.user?.role === "admin"
-    ? [...BASE_NAV_ITEMS, { to: "/param-console/admin/users", label: "使用者管理", exact: false }]
-    : BASE_NAV_ITEMS,
-);
+// Read once, but asked for on every page: the first try may have failed.
+watch(() => route.path, tables.ensureLoaded, { immediate: true });
 </script>
 
 <template>
@@ -35,21 +29,37 @@ const NAV_ITEMS = computed(() =>
           <h1>預設值參數主控台</h1>
         </router-link>
         <nav class="app-nav">
-          <router-link
-            v-for="item in NAV_ITEMS"
-            :key="item.to"
-            :to="item.to"
-            :active-class="item.exact ? '' : 'is-active'"
-            :exact-active-class="item.exact ? 'is-active' : ''"
+          <template
+            v-for="entry in entries"
+            :key="entry.label"
           >
-            {{ item.label }}
-          </router-link>
+            <NavMenu
+              v-if="'links' in entry"
+              :group="entry"
+              :current="isCurrent(entry, route.path)"
+            />
+            <router-link
+              v-else
+              :to="entry.to"
+              class="nav-item"
+              :class="{ 'is-active': isCurrent(entry, route.path) }"
+            >
+              {{ entry.label }}
+            </router-link>
+          </template>
         </nav>
       </div>
       <UserMenu />
     </header>
     <main class="app-content">
-      <router-view />
+      <!-- Keyed by address: one table to the next, or a new steel grade to the
+           saved one, is a fresh page instead of an old one to be reset. -->
+      <router-view v-slot="{ Component, route: shown }">
+        <component
+          :is="Component"
+          :key="shown.path"
+        />
+      </router-view>
     </main>
   </div>
 </template>
@@ -76,8 +86,7 @@ const NAV_ITEMS = computed(() =>
   align-items: center;
   gap: 36px;
   height: 100%;
-  /* Let the nav shrink (and scroll) instead of pushing the user menu off
-     screen or squeezing the labels into one character per line. */
+  /* Let the nav wrap instead of pushing the user menu off screen. */
   min-width: 0;
   flex: 1 1 auto;
 }
@@ -95,36 +104,37 @@ const NAV_ITEMS = computed(() =>
 }
 .app-nav {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   height: 100%;
   min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
 }
-.app-nav::-webkit-scrollbar {
-  display: none;
-}
-.app-nav a {
+/* Links, and the buttons that open a group (NavMenu.vue). */
+.app-nav :deep(.nav-item) {
   display: flex;
   align-items: center;
-  flex-shrink: 0;
-  white-space: nowrap;
   height: 100%;
+  min-height: 40px;
   padding: 0 14px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
   color: var(--app-header-text-dim);
-  text-decoration: none;
+  font: inherit;
   font-size: 13.5px;
   font-weight: 500;
-  border-bottom: 2px solid transparent;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
   transition:
     color 0.15s,
     background-color 0.15s,
     border-color 0.15s;
 }
-.app-nav a:hover {
+.app-nav :deep(.nav-item:hover) {
   color: #fff;
 }
-.app-nav a.is-active {
+.app-nav :deep(.nav-item.is-active) {
   color: #fff;
   background: rgba(255, 255, 255, 0.05);
   border-bottom-color: var(--el-color-primary-light-3);
@@ -141,11 +151,31 @@ const NAV_ITEMS = computed(() =>
   .app-header-left {
     gap: 20px;
   }
-  .app-nav a {
+  .app-nav :deep(.nav-item) {
     padding: 0 10px;
   }
   .app-content {
     padding: 24px 20px;
+  }
+}
+@media print {
+  .app-content {
+    max-width: none;
+    padding: 0;
+  }
+}
+/* No room for one line: the menu goes below the title. */
+@media (max-width: 960px) {
+  .app-header,
+  .app-header-left {
+    height: auto;
+  }
+  .app-header {
+    padding: 8px 16px;
+  }
+  .app-header-left {
+    flex-wrap: wrap;
+    gap: 0 20px;
   }
 }
 </style>

@@ -1,50 +1,35 @@
 <script setup lang="ts">
-import type { AxiosError } from "axios";
 import { onMounted, ref } from "vue";
 
 import { apiClient } from "@/api/client";
+import LoadProblem from "@/components/LoadProblem.vue";
+import { useLoad } from "@/composables/useLoad";
 import type { FurnaceGroupResponse } from "@/types/api";
 
-const hourTolerance = ref(0);
-const tempTolerance = ref(20);
+const hourTolerance = ref<number | null>(0);
+const tempTolerance = ref<number | null>(20);
 const maxGroups = ref<number | null>(null);
 
 const result = ref<FurnaceGroupResponse | null>(null);
-const loading = ref(false);
-const errorMessage = ref("");
+
+const { loading, problem, load } = useLoad(
+  async () => {
+    const params = {
+      hour_tolerance: hourTolerance.value ?? 0,
+      temp_tolerance: tempTolerance.value ?? 0,
+      max_groups: maxGroups.value ?? undefined,
+    };
+    return (await apiClient.get<FurnaceGroupResponse>("/furnace-groups", { params })).data;
+  },
+  (data) => {
+    result.value = data;
+  },
+);
+onMounted(load);
 
 function formatRange(min: number, max: number, unit: string): string {
   return min === max ? `${min}${unit}` : `${min}–${max}${unit}`;
 }
-
-async function load(): Promise<void> {
-  loading.value = true;
-  errorMessage.value = "";
-  try {
-    const resp = await apiClient.get<FurnaceGroupResponse>("/furnace-groups", {
-      params: {
-        hour_tolerance: hourTolerance.value,
-        temp_tolerance: tempTolerance.value,
-        max_groups: maxGroups.value ?? undefined,
-      },
-    });
-    result.value = resp.data;
-  } catch (err) {
-    const axiosErr = err as AxiosError<{ detail?: unknown }>;
-    result.value = null;
-    // detail is a plain string for the business-rule error this page's own
-    // bounds (min=0) are meant to avoid (see TooManyGroupsError); if the
-    // request ever reaches FastAPI's own query validation instead (e.g. a
-    // value outside the ge= constraints), detail comes back as a list of
-    // structured objects, not a string -- fall back rather than render that.
-    const detail = axiosErr.response?.data?.detail;
-    errorMessage.value = typeof detail === "string" ? detail : "計算失敗，請稍後再試。";
-  } finally {
-    loading.value = false;
-  }
-}
-
-onMounted(load);
 </script>
 
 <template>
@@ -97,17 +82,23 @@ onMounted(load);
       </div>
     </div>
 
+    <!-- More groups than allowed is an answer, not a failure to get one. -->
     <el-alert
-      v-if="errorMessage"
-      type="error"
+      v-if="problem?.kind === 'invalid'"
+      type="warning"
       show-icon
-      :title="errorMessage"
-      class="save-alert"
+      :title="problem.title"
+      class="notice"
       :closable="false"
+    />
+    <LoadProblem
+      v-else
+      :problem="problem"
+      @retry="load"
     />
 
     <div
-      v-if="result"
+      v-if="result && !problem"
       class="group-grid"
     >
       <div
@@ -178,9 +169,6 @@ onMounted(load);
 .filter-label {
   font-size: 12.5px;
   color: #8a94a6;
-}
-.save-alert {
-  margin-bottom: 16px;
 }
 .group-grid {
   display: grid;

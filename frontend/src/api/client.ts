@@ -1,8 +1,13 @@
-import axios, { type AxiosError, type InternalAxiosRequestConfig } from "axios";
+import axios, { type AxiosError, type InternalAxiosRequestConfig, isAxiosError } from "axios";
+
+import type { CurrentUser } from "@/types/api";
 
 export const apiClient = axios.create({
   baseURL: "/api",
   withCredentials: true,
+  // Far longer than anything here takes. Without a limit a request to a hung
+  // server would leave the page spinning forever, with nothing to click.
+  timeout: 60_000,
   headers: {
     // Required by the backend's CSRF middleware (see backend/app/main.py):
     // a real cross-site request can't set a custom header without triggering
@@ -16,6 +21,22 @@ interface RetryableConfig extends InternalAxiosRequestConfig {
   _retried?: boolean;
 }
 
+interface SessionHandlers {
+  /** The session is over: the next step is logging in again. */
+  expired: () => void;
+  /** A new access token was issued; the account may have changed meanwhile
+   * (a new role, another user logged in from a second tab). */
+  refreshed: (user: CurrentUser) => void;
+}
+
+// Set by main.ts. The router and the auth store both need this module, so it
+// can't import them in turn.
+let handlers: SessionHandlers | null = null;
+
+export function onSessionChange(h: SessionHandlers): void {
+  handlers = h;
+}
+
 // Multiple requests can 401 around the same time (e.g. a page that fires
 // several API calls at once right as the access token expires); share one
 // in-flight refresh instead of racing several /auth/refresh calls, since the
@@ -25,8 +46,8 @@ let refreshPromise: Promise<void> | null = null;
 
 function refreshOnce(): Promise<void> {
   refreshPromise ??= apiClient
-    .post("/auth/refresh")
-    .then(() => undefined)
+    .post<CurrentUser>("/auth/refresh")
+    .then(({ data }) => handlers?.refreshed(data))
     .finally(() => {
       refreshPromise = null;
     });
@@ -38,18 +59,24 @@ apiClient.interceptors.response.use(
   async (error: AxiosError) => {
     const config = error.config as RetryableConfig | undefined;
     const isAuthEndpoint = config?.url === "/auth/login" || config?.url === "/auth/refresh";
+    if (error.response?.status !== 401 || !config || isAuthEndpoint) return Promise.reject(error);
 
-    if (error.response?.status === 401 && config && !config._retried && !isAuthEndpoint) {
+    if (!config._retried) {
       config._retried = true;
       try {
         await refreshOnce();
-        return await apiClient(config);
-      } catch {
-        // Refresh itself failed (refresh cookie missing/expired/revoked):
-        // fall through and let the original 401 propagate to the caller,
-        // which is what sends the user back to /login (see router/index.ts).
+      } catch (refreshError) {
+        // Not being able to ask is not the same as being logged out: with the
+        // server briefly gone, report that, and keep the session.
+        if (!isAxiosError(refreshError) || refreshError.response?.status !== 401) {
+          return Promise.reject(refreshError);
+        }
+        handlers?.expired();
+        return Promise.reject(error);
       }
+      return apiClient(config);
     }
+    handlers?.expired();
     return Promise.reject(error);
   },
 );

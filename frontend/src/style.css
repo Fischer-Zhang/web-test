@@ -2,7 +2,10 @@
   box-sizing: border-box;
 }
 
-:root {
+/* `html:root`, not `:root`: Element Plus sets the same variables on :root in
+   stylesheets that are loaded after this one, so a selector of equal weight
+   lost, and the theme below never showed. */
+html:root {
   /* Element Plus theme overrides -- a deeper, more deliberate blue than the
      default #409EFF, plus a slightly softer corner radius across every
      component (buttons/inputs/cards/tags all read --el-border-radius-base). */
@@ -107,16 +110,233 @@ body {
 
 /* ---------------------------------------------------------------------
    el-table polish, applied globally so every page's table matches without
-   per-page :deep() overrides.
+   per-page :deep() overrides. (`html` for the same reason as the theme.)
    --------------------------------------------------------------------- */
-.el-table {
+html .el-table {
   --el-table-header-bg-color: #f7f8fb;
   --el-table-border-color: #eef0f4;
   --el-table-row-hover-bg-color: #f5f8fe;
 }
-.el-table th.el-table__cell {
+html .el-table th.el-table__cell {
   font-weight: 600;
   color: #5a6478;
+}
+.el-table .link-more {
+  font-size: inherit;
+}
+
+/* ---------------------------------------------------------------------
+   The browser's own <input> and <select>, dressed like Element Plus' for the
+   tables that have hundreds of them (GridCell.vue, NumberInput.vue).
+   --------------------------------------------------------------------- */
+.plain-input {
+  width: 100%;
+  height: 32px;
+  padding: 0 11px;
+  border: 1px solid var(--el-border-color);
+  border-radius: var(--el-border-radius-base);
+  background-color: #fff;
+  color: var(--el-text-color-regular);
+  font: inherit;
+  font-size: 14px;
+  outline: none;
+  transition: border-color 0.2s;
+}
+.plain-input.is-small {
+  height: 24px;
+  padding: 0 6px;
+  font-size: 12px;
+}
+.plain-input.is-centered {
+  text-align: center;
+}
+.plain-input:hover {
+  border-color: var(--el-border-color-hover);
+}
+.plain-input:focus {
+  border-color: var(--el-color-primary);
+}
+input.plain-input[type="number"] {
+  appearance: textfield;
+}
+.plain-input::-webkit-inner-spin-button,
+.plain-input::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+select.plain-input {
+  padding-right: 20px;
+  appearance: none;
+  background-image:
+    linear-gradient(45deg, transparent 50%, #a8abb2 50%), linear-gradient(135deg, #a8abb2 50%, transparent 50%);
+  background-position:
+    right 11px center,
+    right 7px center;
+  background-size:
+    4px 4px,
+    4px 4px;
+  background-repeat: no-repeat;
+}
+
+/* ---------------------------------------------------------------------
+   Editing in a table (通用表格、公差清單) or a form (鋼種): what has been
+   typed but not saved is orange, what the last save refused is red, a row
+   that is not in the database yet is green, an inactive one is grey.
+   --------------------------------------------------------------------- */
+.table-card {
+  padding: 16px;
+}
+.table-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  margin-bottom: 12px;
+}
+.row-count {
+  color: #8a94a6;
+  font-size: 13px;
+}
+.notice {
+  margin-bottom: 12px;
+}
+.notice ul {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+.edit-cell {
+  width: 100%;
+  /* When scrolled to: not behind what stays in place, be it the menu above the
+     page or the first columns of a table. */
+  scroll-margin: 72px 80px 40px 440px;
+}
+.edit-cell.is-changed .plain-input {
+  background-color: #fff4e0;
+  border-color: var(--el-color-warning);
+}
+.edit-cell.is-changed .el-input__wrapper,
+.edit-cell.is-changed .el-select__wrapper,
+.edit-cell.is-changed .el-textarea__inner {
+  background: #fff4e0;
+  box-shadow: 0 0 0 1px var(--el-color-warning) inset;
+}
+.edit-cell.is-wrong .plain-input {
+  background-color: var(--el-color-danger-light-9);
+  border-color: var(--el-color-danger);
+}
+.edit-cell.is-wrong .el-input__wrapper,
+.edit-cell.is-wrong .el-select__wrapper,
+.edit-cell.is-wrong .el-textarea__inner {
+  background: var(--el-color-danger-light-9);
+  box-shadow: 0 0 0 1px var(--el-color-danger) inset;
+}
+.el-table .row-new > td.el-table__cell {
+  background: var(--el-color-success-light-9);
+}
+.el-table .row-inactive > td.el-table__cell {
+  background: #f4f5f7;
+}
+.el-table .row-inactive .cell-text,
+.el-table .row-inactive .plain-input {
+  color: #a0a7b4;
+}
+/* The row another page linked to. */
+.el-table .row-focus > td.el-table__cell {
+  background: #fff8d6;
+}
+/* When scrolled to: not at the very edge of the table. */
+.el-table__row {
+  scroll-margin-block: 40px;
+}
+.el-table__row.row-focus {
+  scroll-margin-block: 160px;
+}
+.el-table .row-deleted > td.el-table__cell {
+  background: var(--el-color-danger-light-9);
+}
+.el-table .row-deleted .cell-text {
+  color: #a0a7b4;
+  text-decoration: line-through;
+}
+
+/* Small buttons that every row of a long table has. */
+.row-action {
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--el-color-primary);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.row-action:hover {
+  text-decoration: underline;
+}
+.row-action.is-danger {
+  color: var(--el-color-danger);
+}
+
+/* ---------------------------------------------------------------------
+   預設值查詢: one card per kind of default (DefaultLookupView.vue,
+   ResolvedTableCard.vue).
+   --------------------------------------------------------------------- */
+.answer {
+  padding: 16px 20px;
+}
+.answer-header {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 12px;
+  color: #8a94a6;
+  font-size: 13px;
+}
+.answer-header h3 {
+  margin: 0;
+  color: #1a2433;
+  font-size: 15px;
+  font-weight: 600;
+}
+.answer-header .link-more {
+  margin-left: auto;
+}
+.answer-none {
+  margin: 0;
+  color: #a15c00;
+  font-size: 13px;
+}
+* + .answer-none:not(td) {
+  margin-top: 8px;
+}
+.answer-header + .answer-none {
+  margin-top: 0;
+}
+.answer-scroll {
+  overflow-x: auto;
+}
+.answer-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.answer-table th,
+.answer-table td {
+  padding: 7px 10px;
+  border-bottom: 1px solid #eef0f4;
+  text-align: left;
+}
+.answer-table th {
+  background: #f7f8fb;
+  color: #5a6478;
+  font-weight: 600;
+}
+
+.dialog-help {
+  margin: 0 0 16px;
+  color: #8a94a6;
+  font-size: 13px;
+  line-height: 1.6;
 }
 
 /* ---------------------------------------------------------------------

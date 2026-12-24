@@ -1,42 +1,41 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { computed, ref } from "vue";
 import { useRouter } from "vue-router";
 
 import { apiClient } from "@/api/client";
+import LoadProblem from "@/components/LoadProblem.vue";
+import { useAddressFilters } from "@/composables/useAddressFilters";
+import { useLoad } from "@/composables/useLoad";
+import { useAuthStore } from "@/stores/auth";
 import type { SteelGradeListItem } from "@/types/api";
 import { formatDateTime } from "@/utils/format";
 
 const router = useRouter();
-const keyword = ref("");
-const statusFilter = ref("");
-const items = ref<SteelGradeListItem[]>([]);
-const loading = ref(false);
+const auth = useAuthStore();
+const items = ref<SteelGradeListItem[] | null>(null);
 
-async function load(): Promise<void> {
-  loading.value = true;
-  try {
-    const resp = await apiClient.get<SteelGradeListItem[]>("/steel-grades", {
-      params: { keyword: keyword.value || undefined, status_filter: statusFilter.value || undefined },
-    });
-    items.value = resp.data;
-  } finally {
-    loading.value = false;
-  }
+const { draft, applied, follow, apply } = useAddressFilters(["keyword", "status"]);
+const isFiltered = computed(() => applied.value.keyword !== "" || applied.value.status !== "");
+
+const { loading, problem, load } = useLoad(
+  async () => {
+    const { keyword, status } = applied.value;
+    const params = { keyword: keyword || undefined, status_filter: status || undefined };
+    return (await apiClient.get<SteelGradeListItem[]>("/steel-grades", { params })).data;
+  },
+  (data) => {
+    items.value = data;
+  },
+);
+follow(load);
+
+const asRow = (row: unknown): SteelGradeListItem => row as SteelGradeListItem;
+const pageOf = (row: unknown) => ({ name: "steel-grade-edit", params: { id: asRow(row).id } });
+
+function open(row: unknown): void {
+  // Marking some text to copy it is not a click on the row.
+  if (!window.getSelection()?.toString()) void router.push(pageOf(row));
 }
-
-function onSearch(): void {
-  void load();
-}
-
-function goToEdit(row: SteelGradeListItem): void {
-  void router.push({ name: "steel-grade-edit", params: { id: row.id } });
-}
-
-function goToNew(): void {
-  void router.push({ name: "steel-grade-new" });
-}
-
-onMounted(load);
 </script>
 
 <template>
@@ -45,103 +44,139 @@ onMounted(load);
       <div>
         <h2>鋼種清單</h2>
         <p class="page-hint">
-          點一列即可編輯；化學成分與退火條件的細節在編輯頁內。
+          點一列就到該鋼種的頁面，{{ auth.canEdit ? "在那裡修改" : "可以看到" }}化學成分與標準退火條件。
         </p>
       </div>
-      <div class="page-actions">
+      <div
+        v-if="auth.canEdit"
+        class="page-actions"
+      >
         <el-button
           type="primary"
-          @click="goToNew"
+          @click="router.push({ name: 'steel-grade-new' })"
         >
           新增鋼種
         </el-button>
       </div>
     </div>
 
-    <div class="surface-card">
-      <div class="filter-bar">
+    <LoadProblem
+      :problem="problem"
+      @retry="load"
+    />
+
+    <div class="surface-card table-card">
+      <form
+        class="table-tools"
+        @submit.prevent="apply()"
+      >
         <el-input
-          v-model="keyword"
-          placeholder="搜尋名稱、國籍規格、類別…"
+          v-model="draft.keyword"
+          placeholder="搜尋名稱、簡稱、代碼、規格、類別…"
           clearable
-          style="width: 280px"
-          @keyup.enter="onSearch"
-          @clear="onSearch"
+          style="width: 300px"
+          @clear="apply()"
         />
-        <el-select
-          v-model="statusFilter"
-          placeholder="使用狀態"
-          clearable
-          style="width: 140px"
-          @change="onSearch"
-        >
-          <el-option
-            label="使用中"
-            value="使用中"
-          />
-          <el-option
-            label="停用"
-            value="停用"
-          />
-        </el-select>
-        <el-button @click="onSearch">
+        <el-button native-type="submit">
           搜尋
         </el-button>
-      </div>
+        <el-select
+          v-model="draft.status"
+          placeholder="全部狀態"
+          clearable
+          :value-on-clear="''"
+          :empty-values="['']"
+          style="width: 120px"
+          @change="apply()"
+        >
+          <el-option
+            v-for="s in ['使用中', '停用']"
+            :key="s"
+            :label="s"
+            :value="s"
+          />
+        </el-select>
+        <span
+          v-if="items"
+          class="row-count"
+        >{{ isFiltered ? "找到" : "共" }} {{ items.length }} 個鋼種</span>
+      </form>
 
       <el-table
         v-loading="loading"
-        :data="items"
+        :data="items ?? []"
         size="small"
-        empty-text="沒有符合的鋼種"
-        @row-click="goToEdit"
+        :empty-text="isFiltered ? '沒有符合條件的鋼種' : '還沒有任何鋼種'"
+        :row-class-name="({ row }: { row: unknown }) => (asRow(row).status === '停用' ? 'row-inactive' : '')"
+        max-height="calc(100vh - 260px)"
+        class="grades"
+        @row-click="open"
       >
         <el-table-column
-          prop="name"
           label="鋼種名稱"
-          width="160"
-        />
+          min-width="150"
+        >
+          <template #default="{ row }">
+            <router-link
+              class="link-more"
+              :to="pageOf(row)"
+              @click.stop
+            >
+              {{ asRow(row).name }}
+            </router-link>
+          </template>
+        </el-table-column>
         <el-table-column
           prop="short_name"
           label="簡稱"
           width="100"
         />
         <el-table-column
+          prop="code"
+          label="代碼"
+          width="90"
+        />
+        <el-table-column
           prop="standard"
           label="國籍規格"
-          width="160"
+          min-width="140"
         />
         <el-table-column
           prop="category"
           label="類別"
-          width="140"
+          min-width="130"
         />
         <el-table-column
           prop="subcategory"
           label="子類別"
-          width="120"
+          min-width="110"
         />
         <el-table-column
           label="使用狀態"
           width="90"
         >
           <template #default="{ row }">
-            <el-tag :type="row.status === '使用中' ? 'success' : 'info'">
-              {{ row.status }}
+            <el-tag
+              size="small"
+              disable-transitions
+              :type="asRow(row).status === '使用中' ? 'success' : 'info'"
+            >
+              {{ asRow(row).status }}
             </el-tag>
           </template>
         </el-table-column>
         <el-table-column
           prop="updated_by"
           label="最後修改者"
-          width="120"
+          width="110"
+          show-overflow-tooltip
         />
         <el-table-column
           label="最後修改時間"
-          min-width="170"
+          width="160"
         >
           <template #default="{ row }">
-            <span class="nowrap">{{ formatDateTime(row.updated_at) }}</span>
+            <span class="nowrap">{{ formatDateTime(asRow(row).updated_at) }}</span>
           </template>
         </el-table-column>
       </el-table>
@@ -150,12 +185,7 @@ onMounted(load);
 </template>
 
 <style scoped>
-.filter-bar {
-  display: flex;
-  gap: 12px;
-  margin-bottom: 16px;
-}
-:deep(.el-table__row) {
+.grades :deep(.el-table__row) {
   cursor: pointer;
 }
 </style>

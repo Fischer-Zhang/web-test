@@ -1,23 +1,27 @@
 <script setup lang="ts">
-import type { AxiosError } from "axios";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { computed, onMounted, reactive, ref } from "vue";
 
 import { apiClient } from "@/api/client";
+import LoadProblem from "@/components/LoadProblem.vue";
+import SaveProblem from "@/components/SaveProblem.vue";
+import { useLoad } from "@/composables/useLoad";
 import { useAuthStore } from "@/stores/auth";
-import type {
-  AdminUserCreateRequest,
-  AdminUserErrorDetail,
-  AdminUserListItem,
-  AdminUserUpdateRequest,
-  AppUserRole,
-} from "@/types/api";
+import type { AdminUserCreateRequest, AdminUserListItem, AdminUserUpdateRequest, UserRole } from "@/types/api";
+import { type ApiProblem, describeError, errorText } from "@/utils/apiError";
 import { formatDateTime } from "@/utils/format";
+import { MIN_PASSWORD_LENGTH } from "@/utils/password";
 
 const auth = useAuthStore();
 
 const users = ref<AdminUserListItem[]>([]);
-const loading = ref(true);
+const { loading, problem, load } = useLoad(
+  async () => (await apiClient.get<AdminUserListItem[]>("/admin/users")).data,
+  (data) => {
+    users.value = data;
+  },
+);
+onMounted(load);
 
 const createDialogOpen = ref(false);
 const createForm = reactive<AdminUserCreateRequest>({
@@ -26,59 +30,50 @@ const createForm = reactive<AdminUserCreateRequest>({
   display_name: "",
   role: "viewer",
 });
-const createErrors = ref<string[]>([]);
+const createProblem = ref<ApiProblem | null>(null);
 const creating = ref(false);
 
 const editDialogOpen = ref(false);
 const editTarget = ref<AdminUserListItem | null>(null);
-const editForm = reactive<{ display_name: string; role: AppUserRole; is_active: boolean; password: string }>({
+const editForm = reactive<{ display_name: string; role: UserRole; is_active: boolean; password: string }>({
   display_name: "",
   role: "viewer",
   is_active: true,
   password: "",
 });
-const editErrors = ref<string[]>([]);
+const editProblem = ref<ApiProblem | null>(null);
 const saving = ref(false);
 
 const isEditingSelf = computed(() => editTarget.value?.id === auth.user?.id);
 
-function roleLabel(role: AppUserRole): string {
+function roleLabel(role: UserRole): string {
   return role === "admin" ? "管理員" : role === "editor" ? "編輯" : "檢視";
 }
 
-async function load(): Promise<void> {
-  loading.value = true;
-  try {
-    const resp = await apiClient.get<AdminUserListItem[]>("/admin/users");
-    users.value = resp.data;
-  } finally {
-    loading.value = false;
-  }
+/** What can be told without asking the server. */
+function toCorrect(...lines: (string | false)[]): ApiProblem | null {
+  const wrong = lines.filter((line) => line !== false);
+  return wrong.length ? { kind: "invalid", title: "請修正以下問題", lines: wrong, issues: [] } : null;
 }
+const isTooShort = (password: string): boolean => password.length < MIN_PASSWORD_LENGTH;
+const TOO_SHORT = `密碼至少要 ${MIN_PASSWORD_LENGTH} 個字`;
 
 function openCreateDialog(): void {
   createForm.username = "";
   createForm.password = "";
   createForm.display_name = "";
   createForm.role = "viewer";
-  createErrors.value = [];
+  createProblem.value = null;
   createDialogOpen.value = true;
 }
 
-function extractErrors(err: unknown): string[] {
-  const axiosErr = err as AxiosError<{ detail?: AdminUserErrorDetail | string }>;
-  const detail = axiosErr.response?.data?.detail;
-  if (typeof detail === "string") return [detail];
-  if (detail && Array.isArray(detail.errors)) return detail.errors;
-  return ["操作失敗，請稍後再試。"];
-}
-
 async function onCreateSubmit(): Promise<void> {
-  createErrors.value = [];
-  if (!createForm.username || !createForm.password || !createForm.display_name) {
-    createErrors.value = ["‧帳號、密碼、顯示名稱都要填"];
-    return;
-  }
+  createProblem.value = toCorrect(
+    !createForm.username.trim() && "請填帳號",
+    !createForm.display_name.trim() && "請填顯示名稱",
+    isTooShort(createForm.password) && TOO_SHORT,
+  );
+  if (createProblem.value) return;
   creating.value = true;
   try {
     await apiClient.post("/admin/users", createForm);
@@ -86,7 +81,7 @@ async function onCreateSubmit(): Promise<void> {
     createDialogOpen.value = false;
     await load();
   } catch (err) {
-    createErrors.value = extractErrors(err);
+    createProblem.value = describeError(err);
   } finally {
     creating.value = false;
   }
@@ -103,13 +98,17 @@ function openEditDialog(row: Record<string, unknown>): void {
   editForm.role = target.role;
   editForm.is_active = target.is_active;
   editForm.password = "";
-  editErrors.value = [];
+  editProblem.value = null;
   editDialogOpen.value = true;
 }
 
 async function onEditSubmit(): Promise<void> {
   if (!editTarget.value) return;
-  editErrors.value = [];
+  editProblem.value = toCorrect(
+    !editForm.display_name.trim() && "請填顯示名稱",
+    editForm.password !== "" && isTooShort(editForm.password) && TOO_SHORT,
+  );
+  if (editProblem.value) return;
   const payload: AdminUserUpdateRequest = { display_name: editForm.display_name };
   if (!isEditingSelf.value) {
     payload.role = editForm.role;
@@ -124,7 +123,7 @@ async function onEditSubmit(): Promise<void> {
     editDialogOpen.value = false;
     await load();
   } catch (err) {
-    editErrors.value = extractErrors(err);
+    editProblem.value = describeError(err);
   } finally {
     saving.value = false;
   }
@@ -144,12 +143,10 @@ async function onRevokeSessions(row: Record<string, unknown>): Promise<void> {
   try {
     await apiClient.post(`/admin/users/${target.id}/revoke-sessions`);
     ElMessage.success("已強制登出。");
-  } catch {
-    ElMessage.error("操作失敗，請稍後再試。");
+  } catch (err) {
+    ElMessage.error(errorText(err));
   }
 }
-
-onMounted(load);
 </script>
 
 <template>
@@ -171,7 +168,15 @@ onMounted(load);
       </div>
     </div>
 
-    <div class="surface-card">
+    <LoadProblem
+      :problem="problem"
+      @retry="load"
+    />
+
+    <div
+      v-if="!problem"
+      class="surface-card"
+    >
       <el-table
         :data="users"
         size="small"
@@ -252,37 +257,30 @@ onMounted(load);
       title="新增使用者"
       width="420px"
     >
-      <el-alert
-        v-if="createErrors.length"
-        type="error"
-        show-icon
-        :closable="false"
-        class="dialog-alert"
-      >
-        <ul>
-          <li
-            v-for="(e, i) in createErrors"
-            :key="i"
-          >
-            {{ e }}
-          </li>
-        </ul>
-      </el-alert>
+      <SaveProblem :problem="createProblem" />
       <el-form
         label-position="top"
         @submit.prevent="onCreateSubmit"
       >
         <el-form-item label="帳號">
-          <el-input v-model="createForm.username" />
+          <el-input
+            v-model="createForm.username"
+            maxlength="50"
+            autocomplete="off"
+          />
         </el-form-item>
         <el-form-item label="顯示名稱">
-          <el-input v-model="createForm.display_name" />
+          <el-input
+            v-model="createForm.display_name"
+            maxlength="50"
+          />
         </el-form-item>
-        <el-form-item label="密碼（至少 8 碼）">
+        <el-form-item :label="`密碼（至少 ${MIN_PASSWORD_LENGTH} 個字）`">
           <el-input
             v-model="createForm.password"
             type="password"
             show-password
+            autocomplete="new-password"
           />
         </el-form-item>
         <el-form-item label="角色">
@@ -324,22 +322,7 @@ onMounted(load);
       :title="`編輯使用者：${editTarget?.username ?? ''}`"
       width="420px"
     >
-      <el-alert
-        v-if="editErrors.length"
-        type="error"
-        show-icon
-        :closable="false"
-        class="dialog-alert"
-      >
-        <ul>
-          <li
-            v-for="(e, i) in editErrors"
-            :key="i"
-          >
-            {{ e }}
-          </li>
-        </ul>
-      </el-alert>
+      <SaveProblem :problem="editProblem" />
       <p
         v-if="isEditingSelf"
         class="page-hint"
@@ -351,7 +334,10 @@ onMounted(load);
         @submit.prevent="onEditSubmit"
       >
         <el-form-item label="顯示名稱">
-          <el-input v-model="editForm.display_name" />
+          <el-input
+            v-model="editForm.display_name"
+            maxlength="50"
+          />
         </el-form-item>
         <el-form-item label="角色">
           <el-select
@@ -381,12 +367,17 @@ onMounted(load);
             inactive-text="停用"
           />
         </el-form-item>
-        <el-form-item label="重設密碼（留空＝不變更）">
+        <el-form-item :label="`重設密碼（至少 ${MIN_PASSWORD_LENGTH} 個字，留空就不改）`">
           <el-input
             v-model="editForm.password"
             type="password"
             show-password
+            autocomplete="new-password"
           />
+          <span
+            v-if="!isEditingSelf"
+            class="page-hint"
+          >重設會解除鎖定，並讓對方在所有裝置上用新密碼重新登入。</span>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -404,13 +395,3 @@ onMounted(load);
     </el-dialog>
   </div>
 </template>
-
-<style scoped>
-.dialog-alert {
-  margin-bottom: 16px;
-}
-.dialog-alert ul {
-  margin: 4px 0;
-  padding-left: 20px;
-}
-</style>

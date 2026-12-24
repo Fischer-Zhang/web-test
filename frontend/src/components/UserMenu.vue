@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { useRouter } from "vue-router";
 
+import PasswordDialog from "@/components/PasswordDialog.vue";
 import { useAuthStore } from "@/stores/auth";
 
 const auth = useAuthStore();
 const router = useRouter();
+const passwordOpen = ref(false);
 
 const roleLabel = computed(() => {
   switch (auth.user?.role) {
@@ -55,13 +57,23 @@ async function onLogout(): Promise<void> {
         {{ roleLabel }}
       </el-tag>
     </span>
-    <el-button
-      size="small"
-      text
-      @click="onLogout"
-    >
-      登出
-    </el-button>
+    <div class="user-actions">
+      <el-button
+        size="small"
+        text
+        @click="passwordOpen = true"
+      >
+        改密碼
+      </el-button>
+      <el-button
+        size="small"
+        text
+        @click="onLogout"
+      >
+        登出
+      </el-button>
+    </div>
+    <PasswordDialog v-model:open="passwordOpen" />
   </div>
 </template>
 
@@ -92,7 +104,8 @@ async function onLogout(): Promise<void> {
   justify-content: center;
   flex-shrink: 0;
 }
-.user-menu :deep(.el-button.is-text) {
+.user-actions :deep(.el-button.is-text) {
+  margin: 0;
   color: var(--app-header-text-dim);
 }
 /* Not enough header width for the name too: keep avatar + role (the full
@@ -102,7 +115,7 @@ async function onLogout(): Promise<void> {
     display: none;
   }
 }
-.user-menu :deep(.el-button.is-text:hover) {
+.user-actions :deep(.el-button.is-text:hover) {
   color: #fff;
   background: rgba(255, 255, 255, 0.08);
 }

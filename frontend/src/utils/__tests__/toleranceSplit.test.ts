@@ -3,14 +3,15 @@ import { describe, expect, it } from "vitest";
 import {
   codeProblem,
   describeRange,
-  findLowerNeighbor,
   formatSize,
   listGroups,
+  planMerge,
   planSplit,
   suggestCode,
   type SplitFailure,
   type SplitPlan,
   type SplitRow,
+  uncoveredSizes,
 } from "../toleranceSplit";
 
 function row(code: string, size_gt: number | null, size_le: number | null, shape = "圓形類", shape_param = "直徑"): SplitRow {
@@ -187,18 +188,63 @@ describe("codeProblem", () => {
   });
 });
 
-describe("findLowerNeighbor", () => {
-  it("finds the segment that ends where the given one starts", () => {
-    const rows = [row("RO-01", 0, 1.5), row("RO-03", 1.5, 3), row("RO-02", 3, 6)];
-    expect(findLowerNeighbor(rows, rows[1])).toBe(0);
-    expect(findLowerNeighbor(rows, rows[2])).toBe(1);
+describe("planMerge", () => {
+  const rows = [row("RO-01", 0, 3), row("RO-02", 3, 6), row("RO-03", 6, 10), row("HX-01", 6, 9, "六角類", "對邊")];
+
+  it("offers the segment right below and the one right above", () => {
+    const options = planMerge(rows, rows[1]);
+    expect(options.map((o) => [o.lower.code, o.upper.code])).toEqual([
+      ["RO-01", "RO-02"],
+      ["RO-02", "RO-03"],
+    ]);
+    expect(options.map((o) => o.range)).toEqual([
+      { size_gt: 0, size_le: 6 },
+      { size_gt: 3, size_le: 10 },
+    ]);
   });
 
-  it("is -1 when nothing ends there, or only another group does", () => {
-    const rows = [row("RO-01", 0, 3), row("HX-01", 0, 5, "六角類", "對邊"), row("RO-02", 4, 6)];
-    expect(findLowerNeighbor(rows, rows[0])).toBe(-1);
-    expect(findLowerNeighbor(rows, rows[2])).toBe(-1);
-    expect(findLowerNeighbor([row("X", null, 3)], row("Y", null, 4))).toBe(-1);
+  it("offers only what there is, whatever order the rows are in", () => {
+    const shuffled = [rows[2], rows[3], rows[0], rows[1]];
+    expect(planMerge(shuffled, rows[0]).map((o) => o.upper.code)).toEqual(["RO-02"]);
+    expect(planMerge(shuffled, rows[3])).toEqual([]);
+  });
+
+  it("never joins across a gap, or a segment whose range isn't filled in", () => {
+    const gappy = [row("A", 0, 3), row("B", 3.01, 6), row("C", 6, null)];
+    expect(planMerge(gappy, gappy[0])).toEqual([]);
+    expect(planMerge(gappy, gappy[1])).toEqual([]);
+    expect(planMerge(gappy, gappy[2])).toEqual([]);
+  });
+
+  it("compares in whole hundredths", () => {
+    const noisy = [row("A", 0, 0.1 + 0.2), row("B", 0.3, 1)];
+    expect(planMerge(noisy, noisy[1])).toHaveLength(1);
+  });
+});
+
+describe("uncoveredSizes", () => {
+  it("is the whole range when nothing else covers it", () => {
+    expect(uncoveredSizes({ size_gt: 3, size_le: 6 }, [row("A", 0, 3), row("B", 6, 9)])).toEqual([
+      { size_gt: 3, size_le: 6 },
+    ]);
+  });
+
+  it("is only the parts left over, smallest first", () => {
+    const others = [row("C", 5, 5.5), row("A", 0, 3.5), row("B", 4, 4.5)];
+    expect(uncoveredSizes({ size_gt: 3, size_le: 6 }, others)).toEqual([
+      { size_gt: 3.5, size_le: 4 },
+      { size_gt: 4.5, size_le: 5 },
+      { size_gt: 5.5, size_le: 6 },
+    ]);
+  });
+
+  it("is nothing when other segments cover it, together or alone", () => {
+    expect(uncoveredSizes({ size_gt: 3, size_le: 6 }, [row("A", 0, 9)])).toEqual([]);
+    expect(uncoveredSizes({ size_gt: 3, size_le: 6 }, [row("A", 4, 6), row("B", 3, 4)])).toEqual([]);
+  });
+
+  it("ignores rows without a usable range", () => {
+    expect(uncoveredSizes({ size_gt: 3, size_le: 6 }, [row("A", null, 9), row("B", 9, 1)])).toHaveLength(1);
   });
 });
 

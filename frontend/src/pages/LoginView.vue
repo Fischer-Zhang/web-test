@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import { useAuthStore } from "@/stores/auth";
+import { describeError } from "@/utils/apiError";
 
 const router = useRouter();
 const route = useRoute();
@@ -13,16 +14,33 @@ const password = ref("");
 const submitting = ref(false);
 const errorMessage = ref("");
 
+const redirect = computed(() => (typeof route.query.redirect === "string" ? route.query.redirect : "/"));
+
+// Being here doesn't have to mean being logged out: it is also where a visitor
+// ends up when the server couldn't be asked who they are.
+const notice = computed(() => {
+  if (auth.startProblem) return auth.startProblem.title;
+  return route.query.expired ? "登入已過期，請重新登入。登入後會回到剛才的頁面。" : "";
+});
+
+/** Ask again who is logged in; the router guard does that on the way. */
+function onRetry(): void {
+  void router.replace(redirect.value);
+}
+
 async function onSubmit(): Promise<void> {
   if (!username.value || !password.value) return;
   submitting.value = true;
   errorMessage.value = "";
   try {
     await auth.login(username.value, password.value);
-    const redirect = typeof route.query.redirect === "string" ? route.query.redirect : "/";
-    await router.replace(redirect);
-  } catch {
-    errorMessage.value = "帳號或密碼錯誤";
+    await router.replace(redirect.value);
+  } catch (err) {
+    const problem = describeError(err);
+    // The backend deliberately answers the same for a wrong password, an
+    // unknown account and one that is locked, so only the rule can be stated.
+    errorMessage.value =
+      problem.kind === "expired" ? "帳號或密碼錯誤。連續輸錯多次會暫時鎖定，請過一陣子再試。" : problem.title;
   } finally {
     submitting.value = false;
   }
@@ -43,6 +61,22 @@ async function onSubmit(): Promise<void> {
           </p>
         </div>
       </div>
+      <el-alert
+        v-if="notice && !errorMessage"
+        :title="notice"
+        type="warning"
+        show-icon
+        :closable="false"
+        class="login-error"
+      >
+        <el-button
+          v-if="auth.startProblem"
+          size="small"
+          @click="onRetry"
+        >
+          重試
+        </el-button>
+      </el-alert>
       <el-form
         label-position="top"
         @submit.prevent="onSubmit"

@@ -2,6 +2,42 @@
 // field-for-field. Keep these two in sync by hand for now; nothing
 // auto-generates one from the other yet.
 
+export type UserRole = "viewer" | "editor" | "admin";
+
+export interface CurrentUser {
+  id: number;
+  username: string;
+  display_name: string;
+  role: UserRole;
+}
+
+export interface ChangePasswordRequest {
+  current_password: string;
+  new_password: string;
+}
+
+// ---- why a save was refused (backend/app/services/save_errors.py) ----
+
+export interface SaveIssue {
+  /** Position in the list that was sent. */
+  row: number;
+  /** The cells it is about; empty when it is about the row as a whole. */
+  columns: string[];
+  message: string;
+}
+
+export interface SaveErrorDetail {
+  // 422
+  errors?: string[];
+  // 409: someone else changed it first / there is one like it already /
+  // another save was holding the lock
+  reason?: "stale" | "duplicate" | "busy";
+  message?: string;
+  conflicts?: string[];
+  duplicates?: string[];
+  issues?: SaveIssue[];
+}
+
 export interface DashboardStats {
   total_grades: number;
   active_grades: number;
@@ -54,6 +90,41 @@ export interface GridListItem {
   grid_code: string;
   title: string;
   subtitle: string | null;
+  table_name: string;
+}
+
+// ---- 管理項目 (backend/app/schemas/prop_catalog.py) ----
+
+// built: managed, with rows in use / empty: has a page, nothing in use on it /
+// missing: managed, linked to nothing / broken: its link can't be counted /
+// unmanaged: has data, but isn't marked as managed / none: nothing to manage
+export type CatalogStatus = "built" | "empty" | "missing" | "broken" | "unmanaged" | "none";
+
+export interface CatalogLink {
+  source_table: string;
+  /** Rows in use, and all rows; null when they could not be counted. */
+  active: number | null;
+  total: number | null;
+  problem: string | null;
+}
+
+export interface CatalogItem {
+  item_code: string;
+  parent_code: string | null;
+  level_no: number;
+  attr_name: string;
+  type_name: string;
+  item_name: string;
+  short_name: string | null;
+  manages_quality: boolean;
+  manages_default: boolean;
+  mgmt_level: string | null;
+  default_group: string | null;
+  note: string | null;
+  status: CatalogStatus;
+  active: number;
+  total: number;
+  links: CatalogLink[];
 }
 
 // 'A' active toggle, 'I' integer, 'N' numeric, 'T' text, 'C' computed/read-only.
@@ -74,6 +145,10 @@ export interface GridFieldSchema {
   order_group: string | null;
   order_seq: number | null;
   group_required: boolean;
+  /** Column width in Excel characters. */
+  width: number | null;
+  max_length: number | null;
+  decimals: number | null;
 }
 
 export interface GridSchemaResponse {
@@ -99,12 +174,8 @@ export interface GridSaveRowPayload {
 export interface GridSaveResult {
   inserted: number;
   updated: number;
-}
-
-export interface GridErrorDetail {
-  errors?: string[];
-  conflicts?: string[];
-  duplicates?: string[];
+  /** Saved, but worth a look. */
+  warnings: string[];
 }
 
 export interface CompositionPayload {
@@ -114,14 +185,16 @@ export interface CompositionPayload {
   raw_text: string | null;
 }
 
+// Any of these may still be blank while the form is being filled in; the
+// backend answers which required one is missing.
 export interface AnnealingPayload {
   ac1_temp: number | null;
   anneal_type: string | null;
-  hold_temp: number;
+  hold_temp: number | null;
   hold_hours: number | null;
-  heat_rate: number;
-  cool_rate: number;
-  cool_to_temp: number;
+  heat_rate: number | null;
+  cool_rate: number | null;
+  cool_to_temp: number | null;
   hrb_min: number | null;
   hrb_max: number | null;
 }
@@ -178,11 +251,6 @@ export interface SteelGradeSaveResult {
   version: number;
 }
 
-export interface SteelGradeErrorDetail {
-  errors?: string[];
-  message?: string;
-}
-
 export interface ToleranceValuePayload {
   process_state: string;
   tol_minus: number;
@@ -202,26 +270,76 @@ export interface ToleranceSegmentListItem {
   values: ToleranceValuePayload[];
 }
 
+export interface ToleranceValueInput {
+  process_state: string;
+  tol_minus: number | null;
+  tol_plus: number | null;
+}
+
 export interface ToleranceSegmentSavePayload {
   id: number | null;
   version: number | null;
   code: string;
   shape: string;
   shape_param: string;
-  size_gt: number;
-  size_le: number;
-  values: ToleranceValuePayload[];
+  size_gt: number | null;
+  size_le: number | null;
+  values: ToleranceValueInput[];
+}
+
+export interface ToleranceSegmentDelete {
+  id: number;
+  version: number;
+  code: string;
 }
 
 export interface ToleranceSaveResult {
   inserted: number;
   updated: number;
+  deleted: number;
 }
 
-export interface ToleranceErrorDetail {
-  errors?: string[];
-  conflicts?: string[];
-  duplicates?: string[];
+// ---- 預設值查詢 (backend/app/schemas/resolve.py) ----
+
+export interface ResolvedTolerance {
+  shape: string;
+  shape_param: string;
+  /** Null when no segment of the group covers the size. */
+  segment: ToleranceSegmentListItem | null;
+  /** The sizes it does cover: ["0–80"]. */
+  covers: string[];
+}
+
+export interface ResolvedGrade {
+  id: number;
+  name: string;
+  standard: string;
+  category: string;
+  status: string;
+  annealing: AnnealingDetail | null;
+}
+
+/** Rows that go together, none of which applies. */
+export interface ResolvedGap {
+  /** What they have in common, e.g. the shape. */
+  group: string;
+  covers: string[];
+  /** How many would apply if they weren't switched off. */
+  inactive: number;
+}
+
+export interface ResolvedTable {
+  grid_code: string;
+  title: string;
+  fields: { column_name: string; label: string }[];
+  rows: GridRowData[];
+  gaps: ResolvedGap[];
+}
+
+export interface Resolution {
+  tolerances: ResolvedTolerance[];
+  grades: ResolvedGrade[];
+  tables: ResolvedTable[];
 }
 
 export interface FurnaceGroupItem {
@@ -250,6 +368,9 @@ export interface StandardAnnealRow {
   grade_name: string;
   standard: string;
   category: string;
+  /** Text, as the steel grade has it: "0.43-0.48". */
+  carbon: string | null;
+  anneal_type: string | null;
   hold_temp: number;
   hold_hours: number | null;
   heat_rate: number;
@@ -281,13 +402,11 @@ export interface AnnealReportResponse {
   custom: CustomAnnealRow[];
 }
 
-export type AppUserRole = "viewer" | "editor" | "admin";
-
 export interface AdminUserListItem {
   id: number;
   username: string;
   display_name: string;
-  role: AppUserRole;
+  role: UserRole;
   is_active: boolean;
   created_at: string;
   last_login_at: string | null;
@@ -297,16 +416,12 @@ export interface AdminUserCreateRequest {
   username: string;
   password: string;
   display_name: string;
-  role: AppUserRole;
+  role: UserRole;
 }
 
 export interface AdminUserUpdateRequest {
   display_name?: string;
-  role?: AppUserRole;
+  role?: UserRole;
   is_active?: boolean;
   password?: string;
-}
-
-export interface AdminUserErrorDetail {
-  errors?: string[];
 }

@@ -2,240 +2,328 @@
 import { onMounted, ref } from "vue";
 
 import { apiClient } from "@/api/client";
-import type { AnnealReportResponse } from "@/types/api";
+import LoadProblem from "@/components/LoadProblem.vue";
+import { useLoad } from "@/composables/useLoad";
+import type { AnnealReportResponse, CustomAnnealRow } from "@/types/api";
+import { formatDateTime } from "@/utils/format";
+
+// Part of the report, not of the database: the wording is that of the Excel
+// report, unit of the nitrogen included (db/business-rules.md section 6).
+const COMPANY_RULES = [
+  { name: "升溫曲線", text: "全部升溫至 550℃ 恆溫 1 小時，再升溫至保溫溫度。" },
+  {
+    name: "氮氣規範",
+    text: "550℃ 開始用 25~30 MM³/Hr，填滿整爐後改用 5~7 MM³/Hr，持續到關爐。",
+  },
+  {
+    name: "木精規範",
+    text: "保溫溫度 ≥ 620℃ 時須使用木精。升溫時溫度至 550℃ 開始加入，降溫時溫度低於 620℃ 結束加入（單位 cc/分）。",
+  },
+  { name: "各爐木精量", text: "A爐 30、B爐 30、C爐 12、D爐 28（cc/分）" },
+];
 
 const report = ref<AnnealReportResponse | null>(null);
-const loading = ref(true);
-const errorMessage = ref("");
+// On paper nobody can tell any more how old the values are.
+const readAt = ref("");
 
-async function load(): Promise<void> {
-  loading.value = true;
-  errorMessage.value = "";
-  try {
-    const resp = await apiClient.get<AnnealReportResponse>("/anneal-report");
-    report.value = resp.data;
-  } catch {
-    errorMessage.value = "讀取報表失敗，請稍後再試。";
-  } finally {
-    loading.value = false;
-  }
-}
+const { loading, problem, load } = useLoad(
+  async () => (await apiClient.get<AnnealReportResponse>("/anneal-report")).data,
+  (data) => {
+    report.value = data;
+    readAt.value = formatDateTime(new Date());
+  },
+);
+onMounted(load);
+
+const shown = (value: string | number | null): string | number => (value === null || value === "" ? "—" : value);
+
+const sizeOf = (row: CustomAnnealRow): string =>
+  row.size_min_mm === null ? String(row.size_max_mm) : `${row.size_min_mm}~${row.size_max_mm}`;
 
 function onPrint(): void {
   window.print();
 }
-
-function fmt(value: number | null): string {
-  return value === null ? "—" : String(value);
-}
-
-onMounted(load);
 </script>
 
 <template>
   <div v-loading="loading">
-    <div class="page-header">
-      <div>
-        <h2>退火規範報表</h2>
-        <p class="page-hint">
-          使用中鋼種的標準退火條件，與啟用中的客製退火條件並列；唯讀，可直接列印。
-        </p>
-      </div>
-      <div class="page-actions">
-        <el-button
-          type="primary"
-          @click="onPrint"
-        >
-          列印
-        </el-button>
-      </div>
-    </div>
-
-    <el-alert
-      v-if="errorMessage"
-      type="error"
-      show-icon
-      :title="errorMessage"
-      :closable="false"
-      class="save-alert"
+    <LoadProblem
+      :problem="problem"
+      @retry="load"
     />
-
     <div
-      v-if="report"
-      class="surface-card section"
+      v-if="report && !problem"
+      class="report"
     >
-      <h3 class="section-title">
-        標準退火條件（使用中鋼種）
-      </h3>
-      <el-table
-        :data="report.standard"
-        size="small"
-        empty-text="沒有使用中鋼種的標準退火條件"
-      >
-        <el-table-column
-          prop="grade_name"
-          label="鋼種"
-          width="120"
-        />
-        <el-table-column
-          prop="standard"
-          label="國籍規格"
-          width="140"
-        />
-        <el-table-column
-          prop="category"
-          label="類別"
-          width="130"
-        />
-        <el-table-column
-          label="保溫溫度(℃)"
-          width="100"
-        >
-          <template #default="{ row }">
-            {{ row.hold_temp }}
-          </template>
-        </el-table-column>
-        <el-table-column
-          label="保溫時數(h)"
-          width="100"
-        >
-          <template #default="{ row }">
-            {{ fmt(row.hold_hours) }}
-          </template>
-        </el-table-column>
-        <el-table-column
-          label="升溫速率(℃/h)"
-          width="110"
-        >
-          <template #default="{ row }">
-            {{ row.heat_rate }}
-          </template>
-        </el-table-column>
-        <el-table-column
-          label="升溫時數(h)"
-          width="100"
-        >
-          <template #default="{ row }">
-            {{ fmt(row.heat_hours) }}
-          </template>
-        </el-table-column>
-        <el-table-column
-          label="爐冷速率(℃/h)"
-          width="110"
-        >
-          <template #default="{ row }">
-            {{ row.cool_rate }}
-          </template>
-        </el-table-column>
-        <el-table-column
-          label="爐冷至溫度(℃)"
-          width="110"
-        >
-          <template #default="{ row }">
-            {{ row.cool_to_temp }}
-          </template>
-        </el-table-column>
-        <el-table-column
-          label="爐冷時數(h)"
-          width="100"
-        >
-          <template #default="{ row }">
-            {{ fmt(row.cool_hours) }}
-          </template>
-        </el-table-column>
-        <el-table-column label="HRB範圍（中心）">
-          <template #default="{ row }">
-            <template v-if="row.hrb_min !== null || row.hrb_max !== null">
-              {{ fmt(row.hrb_min) }}–{{ fmt(row.hrb_max) }}（{{ fmt(row.hrb_center) }}）
-            </template>
-          </template>
-        </el-table-column>
-      </el-table>
-    </div>
+      <div class="page-header">
+        <div>
+          <h2>退火規範</h2>
+          <p class="page-hint">
+            使用中鋼種的標準條件 {{ report.standard.length }} 筆，啟用中的客製條件
+            {{ report.custom.length }} 筆。資料時間：{{ readAt }}
+          </p>
+        </div>
+        <div class="page-actions">
+          <el-button
+            type="primary"
+            @click="onPrint"
+          >
+            列印（A4 橫向）
+          </el-button>
+        </div>
+      </div>
 
-    <div
-      v-if="report"
-      class="surface-card section"
-    >
-      <h3 class="section-title">
-        客製退火條件（啟用中）
-      </h3>
-      <el-table
-        :data="report.custom"
-        size="small"
-        empty-text="沒有啟用中的客製退火條件"
-      >
-        <el-table-column
-          prop="customer_product"
-          label="客戶與產品"
-          width="220"
-        />
-        <el-table-column
-          prop="model_category"
-          label="型號/類別"
-          width="100"
-        />
-        <el-table-column
-          prop="steel_grade"
-          label="鋼種"
-          width="100"
-        />
-        <el-table-column
-          label="尺寸(mm)"
-          width="110"
-        >
-          <template #default="{ row }">
-            {{ row.size_min_mm === null ? row.size_max_mm : `${row.size_min_mm}~${row.size_max_mm}` }}
+      <div class="surface-card section">
+        <h3>一、公司退火規範</h3>
+        <dl class="rules">
+          <template
+            v-for="rule in COMPANY_RULES"
+            :key="rule.name"
+          >
+            <dt>{{ rule.name }}</dt>
+            <dd>{{ rule.text }}</dd>
           </template>
-        </el-table-column>
-        <el-table-column
-          label="第幾次退"
-          width="80"
-        >
-          <template #default="{ row }">
-            {{ row.anneal_pass_no }}
-          </template>
-        </el-table-column>
-        <el-table-column
-          label="保溫溫度(℃)"
-          width="100"
-        >
-          <template #default="{ row }">
-            {{ row.soak_temp }}
-          </template>
-        </el-table-column>
-        <el-table-column
-          label="保溫時數(h)"
-          width="100"
-        >
-          <template #default="{ row }">
-            {{ row.soak_hours }}
-          </template>
-        </el-table-column>
-        <el-table-column label="硬度範圍（目標）">
-          <template #default="{ row }">
-            {{ row.hardness_min }}–{{ row.hardness_max }}
-            <template v-if="row.hardness_target !== null">
-              （{{ row.hardness_target }}）
-            </template>
-          </template>
-        </el-table-column>
-      </el-table>
+        </dl>
+      </div>
+
+      <div class="surface-card section">
+        <h3>二、標準退火條件（使用中鋼種）</h3>
+        <p v-if="report.standard.length === 0">
+          沒有使用中鋼種的標準退火條件。
+        </p>
+        <!-- Plain tables: these are for paper, where the head has to be
+             repeated on every page and nothing may be cut off. -->
+        <table v-else>
+          <thead>
+            <tr>
+              <th rowspan="2">
+                序
+              </th>
+              <th rowspan="2">
+                國籍規格
+              </th>
+              <th rowspan="2">
+                類別
+              </th>
+              <th rowspan="2">
+                鋼種
+              </th>
+              <th rowspan="2">
+                碳 %
+              </th>
+              <th rowspan="2">
+                退火型式
+              </th>
+              <th colspan="2">
+                保溫
+              </th>
+              <th colspan="2">
+                升溫
+              </th>
+              <th colspan="3">
+                爐冷
+              </th>
+              <th colspan="3">
+                目標硬度 HRB
+              </th>
+            </tr>
+            <tr>
+              <th>溫度 ℃</th>
+              <th>時數 h</th>
+              <th>速率 ℃/h</th>
+              <th>時數 h</th>
+              <th>速率 ℃/h</th>
+              <th>降至 ℃</th>
+              <th>時數 h</th>
+              <th>下限</th>
+              <th>上限</th>
+              <th>中心值</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="(row, i) in report.standard"
+              :key="row.grade_name"
+            >
+              <td>{{ i + 1 }}</td>
+              <td>{{ row.standard }}</td>
+              <td>{{ row.category }}</td>
+              <td class="name">
+                {{ row.grade_name }}
+              </td>
+              <td>{{ shown(row.carbon) }}</td>
+              <td>{{ shown(row.anneal_type) }}</td>
+              <td>{{ row.hold_temp }}</td>
+              <td>{{ shown(row.hold_hours) }}</td>
+              <td>{{ row.heat_rate }}</td>
+              <td>{{ shown(row.heat_hours) }}</td>
+              <td>{{ row.cool_rate }}</td>
+              <td>{{ row.cool_to_temp }}</td>
+              <td>{{ shown(row.cool_hours) }}</td>
+              <td>{{ shown(row.hrb_min) }}</td>
+              <td>{{ shown(row.hrb_max) }}</td>
+              <td>{{ shown(row.hrb_center) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="surface-card section">
+        <h3>三、客製退火條件（啟用中）</h3>
+        <p v-if="report.custom.length === 0">
+          沒有啟用中的客製退火條件。
+        </p>
+        <table v-else>
+          <thead>
+            <tr>
+              <th rowspan="2">
+                序
+              </th>
+              <th rowspan="2">
+                客戶-產品
+              </th>
+              <th rowspan="2">
+                型號／類別
+              </th>
+              <th rowspan="2">
+                材質
+              </th>
+              <th rowspan="2">
+                尺寸 mm
+              </th>
+              <th rowspan="2">
+                退次
+              </th>
+              <th colspan="2">
+                保溫
+              </th>
+              <th colspan="3">
+                目標硬度 HRB
+              </th>
+            </tr>
+            <tr>
+              <th>溫度 ℃</th>
+              <th>時數 h</th>
+              <th>下限</th>
+              <th>上限</th>
+              <th>中心值</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="(row, i) in report.custom"
+              :key="i"
+            >
+              <td>{{ i + 1 }}</td>
+              <td class="name">
+                {{ row.customer_product }}
+              </td>
+              <td>{{ shown(row.model_category) }}</td>
+              <td>{{ row.steel_grade }}</td>
+              <td>{{ sizeOf(row) }}</td>
+              <td>{{ row.anneal_pass_no }} 退</td>
+              <td>{{ row.soak_temp }}</td>
+              <td>{{ row.soak_hours }}</td>
+              <td>{{ row.hardness_min }}</td>
+              <td>{{ row.hardness_max }}</td>
+              <td>{{ shown(row.hardness_target) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </div>
   </div>
 </template>
 
 <style scoped>
-.save-alert {
-  margin-bottom: 16px;
-}
 .section {
   margin-bottom: 16px;
+  overflow-x: auto;
 }
-.section-title {
-  margin: 0 0 16px;
+h3 {
+  margin: 0 0 14px;
   font-size: 15px;
   font-weight: 600;
   color: #1a2433;
+}
+.rules {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 16px;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.rules dt {
+  font-weight: 600;
+}
+.rules dd {
+  margin: 0;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+th,
+td {
+  padding: 5px 6px;
+  border: 1px solid #c3ccd3;
+  text-align: center;
+}
+th {
+  background: #eef2f8;
+  color: #33415c;
+  font-weight: 600;
+}
+.name {
+  font-weight: 600;
+}
+tbody tr:hover {
+  background: #f5f8fe;
+}
+
+@media print {
+  .report {
+    page: anneal-report;
+  }
+  .section {
+    margin: 0 0 6mm;
+    padding: 0;
+    border-radius: 0;
+    overflow: visible;
+  }
+  h3 {
+    margin-bottom: 2mm;
+    font-size: 11pt;
+    break-after: avoid;
+  }
+  .rules {
+    font-size: 9pt;
+    line-height: 1.4;
+  }
+  table {
+    font-size: 8pt;
+  }
+  th,
+  td {
+    padding: 0.8mm 1mm;
+  }
+  th {
+    /* Browsers leave backgrounds out unless told not to. */
+    print-color-adjust: exact;
+  }
+  tr {
+    break-inside: avoid;
+  }
+}
+</style>
+
+<!-- Not scoped: a page size belongs to no element. It has a name so that it
+     only applies to this report, whichever pages were open before. -->
+<style>
+@page anneal-report {
+  size: A4 landscape;
+  margin: 10mm;
 }
 </style>

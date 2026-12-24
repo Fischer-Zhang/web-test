@@ -1,12 +1,14 @@
-// Pure helpers behind the 公差清單 page's "插入分段點" dialog. No Vue, no Element
-// Plus -- plain data in, plain data out -- so the rules can be unit tested
-// without a DOM (see __tests__/toleranceSplit.test.ts).
+// The arithmetic on size ranges behind the 公差清單 page: cutting a segment
+// (插入分段點), joining two (合併) and what a deletion leaves without any
+// tolerance. No Vue, no Element Plus -- plain data in, plain data out -- so
+// the rules can be unit tested without a DOM (see
+// __tests__/toleranceSplit.test.ts).
 //
 // A tolerance segment covers the range (size_gt, size_le]: a size belongs to
 // it when size_gt < size <= size_le. "Inserting a split point" cuts the one
 // segment that strictly contains the point into two at that point; the point
-// itself belongs to the lower half. Nothing else moves. See
-// db/business-rules.md §13.
+// itself belongs to the lower half. Nothing else moves. Merging is the
+// reverse. See db/business-rules.md §13.
 
 export interface SplitRow {
   code: string;
@@ -223,20 +225,61 @@ export function codeProblem(code: string, rows: SplitRow[]): string | null {
   return null;
 }
 
+/** The range of a segment, or null while it isn't (properly) filled in. */
+export function rangeOf(row: SplitRow): SizeRange | null {
+  const { size_gt, size_le } = row;
+  return size_gt !== null && size_le !== null && size_gt < size_le ? { size_gt, size_le } : null;
+}
+
+export function sameGroup(a: SplitGroup, b: SplitGroup): boolean {
+  return a.shape === b.shape && a.shape_param === b.shape_param;
+}
+
+export interface MergeOption<T> {
+  lower: T;
+  upper: T;
+  /** What the two cover together. */
+  range: SizeRange;
+}
+
 /**
- * Index of the segment, in the same group, that ends exactly where `target`
- * starts -- the one that gets `target`'s range back when `target` (a segment
- * the dialog split off) is removed again. -1 when there is none.
+ * The merges `target` can take part in: with the segment of its group that
+ * ends where it starts, and with the one that starts where it ends. Only those
+ * two -- joining segments that don't touch would silently give the sizes in
+ * between a tolerance nobody decided on.
  */
-export function findLowerNeighbor(rows: SplitRow[], target: SplitRow): number {
-  if (target.size_gt === null) return -1;
-  const startsAt = toCents(target.size_gt);
-  return rows.findIndex(
-    (r) =>
-      r !== target &&
-      r.shape === target.shape &&
-      r.shape_param === target.shape_param &&
-      r.size_le !== null &&
-      toCents(r.size_le) === startsAt,
-  );
+export function planMerge<T extends SplitRow>(rows: T[], target: T): MergeOption<T>[] {
+  const mine = rangeOf(target);
+  if (!mine) return [];
+  const options: MergeOption<T>[] = [];
+  for (const row of rows) {
+    const other = rangeOf(row);
+    if (!other || !sameGroup(row, target)) continue;
+    if (toCents(other.size_le) === toCents(mine.size_gt)) {
+      options.push({ lower: row, upper: target, range: { size_gt: other.size_gt, size_le: mine.size_le } });
+    } else if (toCents(other.size_gt) === toCents(mine.size_le)) {
+      options.push({ lower: target, upper: row, range: { size_gt: mine.size_gt, size_le: other.size_le } });
+    }
+  }
+  return options.sort((a, b) => a.range.size_gt - b.range.size_gt);
+}
+
+/** The parts of `range` that none of `rows` covers, smallest first. */
+export function uncoveredSizes(range: SizeRange, rows: SplitRow[]): SizeRange[] {
+  const covering = rows
+    .map(rangeOf)
+    .filter((r) => r !== null)
+    .map((r) => ({ gt: toCents(r.size_gt), le: toCents(r.size_le) }))
+    .sort((a, b) => a.gt - b.gt);
+  const end = toCents(range.size_le);
+  let from = toCents(range.size_gt);
+  const bare: SizeRange[] = [];
+  for (const { gt, le } of covering) {
+    if (le <= from) continue;
+    if (gt >= end) break;
+    if (gt > from) bare.push({ size_gt: fromCents(from), size_le: fromCents(gt) });
+    from = le;
+  }
+  if (from < end) bare.push({ size_gt: fromCents(from), size_le: fromCents(end) });
+  return bare;
 }

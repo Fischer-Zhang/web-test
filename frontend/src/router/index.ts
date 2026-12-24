@@ -2,6 +2,8 @@ import { createRouter, createWebHistory } from "vue-router";
 
 import { useAuthStore } from "@/stores/auth";
 
+import { explainFailedPageLoads } from "./failedPageLoads";
+
 const router = createRouter({
   history: createWebHistory(),
   routes: [
@@ -21,6 +23,7 @@ const router = createRouter({
       component: () => import("@/layouts/AppLayout.vue"),
       children: [
         { path: "", name: "dashboard", component: () => import("@/pages/DashboardView.vue") },
+        { path: "lookup", name: "default-lookup", component: () => import("@/pages/DefaultLookupView.vue") },
         { path: "overview", name: "overview", component: () => import("@/pages/OverviewView.vue") },
         {
           path: "steel-grades",
@@ -57,7 +60,9 @@ const router = createRouter({
           name: "change-log",
           component: () => import("@/pages/ChangeLogView.vue"),
         },
-        { path: "grids", name: "grids-index", component: () => import("@/pages/GridsIndexView.vue") },
+        { path: "items", name: "prop-catalog", component: () => import("@/pages/PropCatalogView.vue") },
+        // Used to be a list of the tables that are now in the menu.
+        { path: "grids", redirect: { name: "dashboard" } },
         {
           path: "grids/:code",
           name: "grid-detail",
@@ -74,9 +79,13 @@ const router = createRouter({
   ],
 });
 
+explainFailedPageLoads(router);
+
 router.beforeEach(async (to) => {
   const auth = useAuthStore();
-  if (!auth.initialized) {
+  // Not again on the way to the login page when the server just couldn't be
+  // asked: that page shows why and offers to retry.
+  if (!auth.initialized && !(to.name === "login" && auth.startProblem)) {
     await auth.fetchMe();
   }
   if (!to.meta.public && !auth.user) {

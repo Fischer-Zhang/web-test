@@ -9,12 +9,14 @@ from app.models.app_user import AppUser, UserRole
 from app.schemas.grid import (
     GridFieldSchema,
     GridListItem,
+    GridRange,
     GridRowsResponse,
     GridSaveRequest,
     GridSaveResult,
     GridSchemaResponse,
 )
 from app.services.grid_engine import service as grid_service
+from app.services.grid_engine.ranges import rule_for
 
 router = APIRouter(prefix="/api/grids", tags=["grids"])
 
@@ -34,10 +36,12 @@ def get_grid_schema(
     _user: AppUser = Depends(get_current_user),
 ) -> GridSchemaResponse:
     spec = grid_service.get_schema(db, grid_code)
+    rule = rule_for(spec)
     return GridSchemaResponse(
         grid_code=spec.grid_code,
         title=spec.title,
         subtitle=spec.subtitle,
+        size_range=GridRange(low=rule.low, high=rule.high) if rule else None,
         fields=[
             GridFieldSchema(
                 column_name=f.column_name,

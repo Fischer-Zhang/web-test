@@ -52,11 +52,35 @@ class Question:
     """Whatever is left blank doesn't narrow the answer down."""
 
     size: Decimal | None = None
+    # Of a shape that has more than one dimension; see _size_for().
+    width: Decimal | None = None
+    height: Decimal | None = None
+    diagonal: Decimal | None = None
     shape: str = ""
     steel_grade: str = ""
     # Part of 客戶-產品 will do.
     customer: str = ""
     pass_no: int | None = None
+
+
+def _size_for(shape_param: str, question: Question) -> Decimal | None:
+    """The size to look a 形狀參數 up by. 寬, 高 and 對角 each have their own;
+    everything else (直徑, 對邊) goes by the plain size. Without a shape there
+    is only one size, which then stands for whatever each row measures."""
+    own = {"寬": question.width, "高": question.height, "對角": question.diagonal}
+    if shape_param not in own or (question.shape == "" and own[shape_param] is None):
+        return question.size
+    return own[shape_param]
+
+
+def dimensions(db: Session) -> dict[str, list[str]]:
+    """What is measured on each shape: {"長方形類": ["寬", "高", "對角"]}."""
+    found: dict[str, list[str]] = {}
+    for segment in list_tolerance_segments(db):
+        params = found.setdefault(segment.shape, [])
+        if segment.shape_param not in params:
+            params.append(segment.shape_param)
+    return found
 
 
 def resolve(db: Session, question: Question) -> Resolution:
@@ -73,9 +97,6 @@ def _covers(ranges: Iterable[SizeRange]) -> list[str]:
 
 
 def _tolerances(db: Session, question: Question) -> list[ResolvedTolerance]:
-    size = question.size
-    if size is None:
-        return []
     groups: dict[tuple[str, str], list[ToleranceSegment]] = {}
     for segment in list_tolerance_segments(db):
         if question.shape in ("", segment.shape):
@@ -83,11 +104,15 @@ def _tolerances(db: Session, question: Question) -> list[ResolvedTolerance]:
 
     answer = []
     for (shape, shape_param), segments in groups.items():
+        size = _size_for(shape_param, question)
+        if size is None:
+            continue
         found = next((s for s in segments if SizeRange(s.size_gt, s.size_le).contains(size)), None)
         answer.append(
             ResolvedTolerance(
                 shape=shape,
                 shape_param=shape_param,
+                size=float(size),
                 segment=ToleranceSegmentListItem.model_validate(found) if found else None,
                 covers=_covers(SizeRange(s.size_gt, s.size_le) for s in segments),
             )
@@ -131,11 +156,19 @@ def _tables(db: Session, question: Question, grade_names: set[str]) -> list[Reso
     return answer
 
 
+def _table_size(rule: RangeRule, question: Question) -> Decimal | None:
+    """R角 goes by 對邊, or by 高 for a shape that has one (標準公差表). The
+    other tables have a single 線徑 or 尺寸, which no 寬 or 高 stands in for."""
+    if "shape" in rule.scope and question.size is None:
+        return question.height
+    return question.size
+
+
 def _is_asked_about(rule: RangeRule, question: Question) -> bool:
     # What was agreed with customers says nothing about a size as such.
     if "customer_product" in rule.scope:
         return bool(question.steel_grade or question.customer)
-    return question.size is not None
+    return _table_size(rule, question) is not None
 
 
 def _table(
@@ -150,8 +183,9 @@ def _table(
 
     found: list[dict[str, Any]] = []
     gaps: list[ResolvedGap] = []
+    size = _table_size(rule, question)
     for group, members in groups.items():
-        applying = [r for r in members if _covers_size(range_of(rule, r), question.size)]
+        applying = [r for r in members if _covers_size(range_of(rule, r), size)]
         active = [r for r in applying if is_active(r)]
         found += active
         if not active:

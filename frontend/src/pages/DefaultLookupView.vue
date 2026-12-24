@@ -12,28 +12,50 @@ import type { Resolution, ResolvedTolerance } from "@/types/api";
 import {
   annealingValues,
   canBeAsked,
+  hasSize,
   nothingFound,
   plainText,
   questionParams,
   questionProblem,
+  SIZE_NAMES,
+  sizeBoxes,
+  sizeHint,
 } from "@/utils/defaultLookup";
 import { toleranceText } from "@/utils/toleranceRows";
 
 // 退火客製 is looked up by grade and customer, the other tables by size.
 const CUSTOM_ANNEALING = "anneal_cus";
 
-const { draft, applied, follow, apply } = useAddressFilters(["shape", "size", "steel", "customer", "pass"]);
+const { draft, applied, follow, apply } = useAddressFilters([
+  "shape",
+  ...SIZE_NAMES,
+  "steel",
+  "customer",
+  "pass",
+]);
 const inputProblem = ref("");
+const NO_SIZES = { shape: "", size: "", width: "", height: "", diagonal: "", steel: "", customer: "", pass: "" };
 
 const lists = ref({ shapes: [] as string[], steels: [] as string[], customers: [] as string[], states: [] as string[] });
+/** What is measured on each shape. */
+const dimensions = ref<Record<string, string[]>>({});
 const { problem: listsProblem, load: loadLists } = useLoad(
   async () => {
     const names = ["shapes", "steel-names", "customers", "process-states"];
-    return Promise.all(names.map(async (name) => (await apiClient.get<string[]>(`/lookups/${name}`)).data));
+    return Promise.all([
+      apiClient.get<Record<string, string[]>>("/resolve/dimensions"),
+      ...names.map((name) => apiClient.get<string[]>(`/lookups/${name}`)),
+    ] as const);
   },
-  ([shapes, steels, customers, states]) => {
-    lists.value = { shapes, steels, customers, states };
+  ([measured, shapes, steels, customers, states]) => {
+    dimensions.value = measured.data;
+    lists.value = { shapes: shapes.data, steels: steels.data, customers: customers.data, states: states.data };
   },
+);
+// By what was asked, not by what is being typed: a box doesn't go away while
+// it is emptied.
+const boxes = computed(() =>
+  sizeBoxes(dimensions.value, draft.shape, draft.shape === applied.value.shape ? applied.value : NO_SIZES),
 );
 onMounted(loadLists);
 
@@ -58,11 +80,20 @@ const custom = computed(() => answer.value?.tables.filter((t) => t.grid_code ===
 
 function ask(): void {
   inputProblem.value = questionProblem(draft);
-  if (inputProblem.value === "") apply({ size: plainText(draft.size), pass: plainText(draft.pass) });
+  if (inputProblem.value !== "") return;
+  const sizes = Object.fromEntries(SIZE_NAMES.map((name) => [name, plainText(draft[name])]));
+  apply({ ...sizes, pass: plainText(draft.pass) });
+}
+
+/** Sizes that aren't measured on the new shape go: they would no longer show. */
+function onShape(): void {
+  const kept = boxes.value.map((b) => b.name);
+  for (const name of SIZE_NAMES) if (!kept.includes(name)) draft[name] = "";
+  ask();
 }
 
 function clearAll(): void {
-  apply({ shape: "", size: "", steel: "", customer: "", pass: "" });
+  apply(NO_SIZES);
 }
 
 function tolerancesOf({ segment }: ResolvedTolerance): string[] {
@@ -98,7 +129,7 @@ function tolerancesOf({ segment }: ResolvedTolerance): string[] {
           clearable
           :value-on-clear="''"
           :empty-values="['']"
-          @change="ask"
+          @change="onShape"
         >
           <el-option
             v-for="s in lists.shapes"
@@ -108,13 +139,17 @@ function tolerancesOf({ segment }: ResolvedTolerance): string[] {
           />
         </el-select>
       </label>
-      <label>
-        <span>尺寸 mm</span>
+      <label
+        v-for="box in boxes"
+        :key="box.name"
+        :class="{ narrow: boxes.length > 1 }"
+      >
+        <span>{{ box.label }} mm</span>
         <el-input
-          v-model="draft.size"
+          v-model="draft[box.name]"
           inputmode="decimal"
           autocomplete="off"
-          placeholder="例如 12"
+          :placeholder="boxes.length > 1 ? '' : '例如 12'"
         />
       </label>
       <label>
@@ -164,6 +199,12 @@ function tolerancesOf({ segment }: ResolvedTolerance): string[] {
       >
         {{ inputProblem }}
       </p>
+      <p
+        v-if="sizeHint(boxes)"
+        class="question-hint"
+      >
+        {{ sizeHint(boxes) }}
+      </p>
     </form>
 
     <LoadProblem
@@ -176,6 +217,7 @@ function tolerancesOf({ segment }: ResolvedTolerance): string[] {
       class="start-hint"
     >
       輸入尺寸，會列出公差、R角與直棒、盤線型體；輸入鋼種或客戶，會列出退火條件。
+      長方形、異形請先選形狀，就能分別輸入寬、高。
     </p>
     <div
       v-if="answer && !problem"
@@ -183,7 +225,7 @@ function tolerancesOf({ segment }: ResolvedTolerance): string[] {
       class="answers"
     >
       <section
-        v-if="applied.size"
+        v-if="hasSize(applied)"
         class="surface-card answer whole-row"
       >
         <header class="answer-header">
@@ -210,6 +252,7 @@ function tolerancesOf({ segment }: ResolvedTolerance): string[] {
               <tr>
                 <th>形狀</th>
                 <th>參數</th>
+                <th>查詢尺寸</th>
                 <th>代碼</th>
                 <th>尺寸範圍</th>
                 <th
@@ -227,6 +270,7 @@ function tolerancesOf({ segment }: ResolvedTolerance): string[] {
               >
                 <td>{{ t.shape }}</td>
                 <td>{{ t.shape_param }}</td>
+                <td>{{ t.size }}</td>
                 <template v-if="t.segment">
                   <td>
                     <router-link
@@ -351,6 +395,12 @@ function tolerancesOf({ segment }: ResolvedTolerance): string[] {
   flex-basis: 100%;
   margin: 0;
   color: var(--el-color-danger);
+  font-size: 13px;
+}
+.question-hint {
+  flex-basis: 100%;
+  margin: 0;
+  color: #8a94a6;
   font-size: 13px;
 }
 .start-hint {

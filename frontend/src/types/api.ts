@@ -151,11 +151,18 @@ export interface GridFieldSchema {
   decimals: number | null;
 }
 
+export interface GridRange {
+  low: string;
+  high: string;
+}
+
 export interface GridSchemaResponse {
   grid_code: string;
   title: string;
   subtitle: string | null;
   fields: GridFieldSchema[];
+  /** The columns that say which sizes a row is for: low < size <= high. */
+  size_range: GridRange | null;
 }
 
 export type GridRowData = Record<string, string | number | null>;
@@ -304,6 +311,8 @@ export interface ToleranceSaveResult {
 export interface ResolvedTolerance {
   shape: string;
   shape_param: string;
+  /** The one it was looked up by. */
+  size: number;
   /** Null when no segment of the group covers the size. */
   segment: ToleranceSegmentListItem | null;
   /** The sizes it does cover: ["0–80"]. */

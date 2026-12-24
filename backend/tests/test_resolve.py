@@ -55,6 +55,7 @@ def _segments(legacy_db, shape: str, *ranges: tuple[str, str, float, float]) -> 
 
 def test_requires_login(client):
     assert client.get("/api/resolve", params={"size": 5}).status_code == 401
+    assert client.get("/api/resolve/dimensions").status_code == 401
 
 
 def test_the_tolerance_whose_range_covers_the_size(viewer_client, legacy_db, mark):
@@ -83,6 +84,62 @@ def test_the_tolerance_whose_range_covers_the_size(viewer_client, legacy_db, mar
     assert [t["covers"] for t in in_the_gap if t["shape_param"] == "對邊"] == [["0–10", "12–20"]]
     whole = _ask(viewer_client, shape=shape, size=5)["tolerances"][-1]["segment"]
     assert {v["process_state"] for v in whole["values"]} == set(STATES)
+
+
+def test_each_dimension_goes_by_its_own_size(viewer_client, legacy_db, mark):
+    shape = f"形{mark}"
+    params = {"寬": "W", "高": "H", "對角": "D"}
+    _segments(
+        legacy_db,
+        shape,
+        *(
+            (f"{c}{n}{mark}", p, low, low + 10)
+            for p, c in params.items()
+            for n, low in enumerate((0, 10, 20, 30))
+        ),
+    )
+
+    def codes(**asked) -> dict[str, tuple[float, str | None]]:
+        answer = _ask(viewer_client, **asked)["tolerances"]
+        return {
+            t["shape_param"]: (t["size"], t["segment"] and t["segment"]["code"][:2])
+            for t in answer
+            if t["shape"] == shape
+        }
+
+    assert codes(shape=shape, width=30, height=10, diagonal="31.6") == {
+        "寬": (30, "W2"),
+        "高": (10, "H0"),
+        "對角": (31.6, "D3"),
+    }
+    # What wasn't measured isn't answered with another dimension's size.
+    assert codes(shape=shape, height=10) == {"高": (10, "H0")}
+    assert codes(shape=shape, size=10) == {}
+    # Without a shape there is just the one size, for whatever it may be.
+    assert codes(size=15) == {"寬": (15, "W1"), "高": (15, "H1"), "對角": (15, "D1")}
+
+    found = viewer_client.get("/api/resolve/dimensions").json()
+    assert set(found[shape]) == set(params)
+    assert found["圓形類"] == ["直徑"]
+
+
+def test_the_radius_goes_by_the_height(viewer_client):
+    # db/dev_seed.sql: 長方形類 0–15.
+    def radius(**asked):
+        return _table(_ask(viewer_client, shape="長方形類", **asked), "corner_radius")
+
+    assert [r["code"] for r in radius(width=30, height=10)["rows"]] == ["TEST-RCR-01"]
+    assert radius(width=10, height=30)["rows"] == []
+    assert radius(width=10) is None
+    # No 線徑 to look these up by.
+    assert _table(_ask(viewer_client, shape="長方形類", width=5, height=5), "bar_form") is None
+    even = _table(_ask(viewer_client, shape="偶正形類", size=12, diagonal=5), "corner_radius")
+    assert [r["code"] for r in even["rows"]] == ["TEST-EPR-02"]
+
+
+@pytest.mark.parametrize("name", ["width", "height", "diagonal"])
+def test_a_dimension_that_is_none(viewer_client, name):
+    assert viewer_client.get("/api/resolve", params={name: "0"}).status_code == 422
 
 
 def test_every_shape_unless_one_is_asked_for(viewer_client, legacy_db, mark):

@@ -8,6 +8,8 @@ import {
   questionParams,
   questionProblem,
   shown,
+  sizeBoxes,
+  sizeHint,
   tableGaps,
 } from "../defaultLookup";
 import { toleranceText } from "../toleranceRows";
@@ -15,6 +17,9 @@ import { toleranceText } from "../toleranceRows";
 const asked = (values: Partial<Question>): Question => ({
   shape: "",
   size: "",
+  width: "",
+  height: "",
+  diagonal: "",
   steel: "",
   customer: "",
   pass: "",
@@ -38,6 +43,32 @@ describe("what is asked", () => {
   it("sends full-width digits as ordinary ones, and leaves out what is blank", () => {
     expect(plainText(" １２．５ ")).toBe("12.5");
     expect(questionParams(asked({ size: "12.5", steel: "S10X" }))).toEqual({ size: "12.5", steel_grade: "S10X" });
+  });
+
+  it("asks for each thing measured on the shape", () => {
+    const measured = { 圓形類: ["直徑"], 偶正形類: ["對角", "對邊"], 長方形類: ["寬", "對角", "高"], 異形類: ["寬", "高"] };
+    const labels = (shape: string, question = asked({})): string[] =>
+      sizeBoxes(measured, shape, question).map((b) => b.label);
+    expect(labels("")).toEqual(["尺寸"]);
+    expect(labels("圓形類")).toEqual(["直徑"]);
+    expect(labels("偶正形類")).toEqual(["對邊", "對角"]);
+    expect(labels("長方形類")).toEqual(["寬", "高", "對角"]);
+    expect(labels("異形類")).toEqual(["寬", "高"]);
+    // Nothing is known about it, or not yet.
+    expect(labels("奇正形類")).toEqual(["尺寸"]);
+    // From an address: it narrows the answer down, so it has to show.
+    expect(labels("長方形類", asked({ size: "10" }))).toEqual(["尺寸", "寬", "高", "對角"]);
+  });
+
+  it("says which sizes are not looked up by width and height", () => {
+    expect(sizeHint([{ name: "width", label: "寬" }, { name: "height", label: "高" }])).toContain("R角用「高」查");
+    expect(sizeHint([{ name: "size", label: "對邊" }, { name: "diagonal", label: "對角" }])).toBe("");
+  });
+
+  it("names the size that is wrong, and one of them will do", () => {
+    expect(questionProblem(asked({ width: "30", height: "x" }))).toBe("高請填大於 0 的數字");
+    expect(canBeAsked(asked({ height: "10" }))).toBe(true);
+    expect(questionParams(asked({ width: "30", diagonal: "32" }))).toEqual({ width: "30", diagonal: "32" });
   });
 
   it("needs more than a shape", () => {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ElMessage } from "element-plus";
+import { ElMessage, ElMessageBox } from "element-plus";
 import { computed, onMounted, ref, useTemplateRef } from "vue";
 import { useRoute } from "vue-router";
 
@@ -19,6 +19,7 @@ import { useGridsStore } from "@/stores/grids";
 import type { GridFieldSchema, GridRowsResponse, GridSaveResult, GridSchemaResponse } from "@/types/api";
 import { type ApiProblem, describeError } from "@/utils/apiError";
 import { type CellProblems, collectCellProblems } from "@/utils/cellProblems";
+import { canCut, cutProblem, cutRow, giveBack, rangeText } from "@/utils/gridRange";
 import {
   describeGridChanges,
   gridColumns,
@@ -106,6 +107,7 @@ const shownRows = useTableRows(() =>
   showsTree.value ? tree.shown() : visibleRows(fields.value, rows.value, filter.value),
 );
 const hasStatus = computed(() => fields.value.some((f) => f.data_type === "A"));
+const range = computed(() => schema.value?.size_range ?? null);
 const hasNewRows = computed(() => rows.value.some((r) => r.loaded === null));
 const changes = computed(() => describeGridChanges(fields.value, rows.value));
 
@@ -134,6 +136,35 @@ function addRow(): void {
 function addToTree(from: GridRow, place: TreePlace): void {
   const row = tree.add(from, place);
   if (row) void reveal(`.row-${row.uid} .tree-cell`);
+}
+
+async function onCut(row: GridRow): Promise<void> {
+  const columns = range.value;
+  if (!columns) return;
+  let at: string;
+  try {
+    const answer = await ElMessageBox.prompt(
+      `在哪個尺寸把 ${rangeText(columns, row)} 切成兩段？這個數值算在下面那一段，新的一段先沿用這一筆的內容。`,
+      "插入分段點",
+      {
+        inputPlaceholder: "例如 12",
+        inputValidator: (typed) => cutProblem(fields.value, columns, row, typed ?? "") || true,
+        confirmButtonText: "插入",
+        cancelButtonText: "取消",
+      },
+    );
+    at = answer.value;
+  } catch {
+    return;
+  }
+  const created = cutRow(fields.value, columns, rows.value, row, at);
+  ElMessage.success(`已切成 ${rangeText(columns, row)} 和 ${rangeText(columns, created)}，確認後按「儲存」。`);
+  void reveal(`.row-${created.uid}`, { focus: false });
+}
+
+function onRemove(row: GridRow): void {
+  if (range.value) giveBack(range.value, rows.value, row);
+  tree.removeNew(row);
 }
 
 async function onSave(): Promise<void> {
@@ -327,9 +358,9 @@ async function onDiscard(): Promise<void> {
             </template>
           </el-table-column>
           <el-table-column
-            v-if="auth.canEdit && (isTree || hasNewRows)"
+            v-if="auth.canEdit && (isTree || range || hasNewRows)"
             label=""
-            :width="(isTree ? 128 : 24) + (hasNewRows ? 40 : 0)"
+            :width="(isTree ? 128 : range ? 96 : 24) + (hasNewRows ? 40 : 0)"
             fixed="right"
           >
             <template #default="{ row }">
@@ -352,10 +383,19 @@ async function onDiscard(): Promise<void> {
                 </button>
               </template>
               <button
+                v-if="canCut(range, asRow(row))"
+                type="button"
+                class="row-action"
+                title="把這一筆的尺寸範圍切成兩段"
+                @click="onCut(asRow(row))"
+              >
+                插入分段點
+              </button>
+              <button
                 v-if="asRow(row).loaded === null"
                 type="button"
                 class="row-action is-danger"
-                @click="tree.removeNew(asRow(row))"
+                @click="onRemove(asRow(row))"
               >
                 移除
               </button>

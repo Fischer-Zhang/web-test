@@ -16,7 +16,7 @@ configuration lacks one of the columns, simply isn't checked.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from itertools import pairwise
 from typing import Any
@@ -82,6 +82,21 @@ def rule_for(spec: GridSpec) -> RangeRule | None:
         return None
     needed = (rule.low, rule.high, ACTIVE_COLUMN, *rule.scope)
     return rule if all(spec.field_named(c) is not None for c in needed) else None
+
+
+def with_editable_ranges(spec: GridSpec) -> GridSpec:
+    """The bounds of a range can be changed on existing rows as well, although
+    console_fields has them as NEW (only while adding a row). That setting
+    stays as it is: Excel goes by it too, and doesn't check for overlaps."""
+    rule = rule_for(spec)
+    if rule is None:
+        return spec
+    bounds = (rule.low, rule.high)
+    fields = tuple(
+        replace(f, edit_mode="Y") if f.column_name in bounds and f.edit_mode == "NEW" else f
+        for f in spec.fields
+    )
+    return replace(spec, fields=fields)
 
 
 def range_of(rule: RangeRule, values: Mapping[str, Any]) -> SizeRange | None:

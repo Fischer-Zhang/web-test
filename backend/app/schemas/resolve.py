@@ -13,6 +13,8 @@ class ResolvedTolerance(BaseModel):
 
     shape: str
     shape_param: str
+    # The one it was looked up by.
+    size: float
     # None: no segment of the group covers the size.
     segment: ToleranceSegmentListItem | None
     # The sizes the group does cover, e.g. ["0–80"].

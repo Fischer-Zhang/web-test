@@ -5,7 +5,7 @@ DoSave (-> save_rows).
 """
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -14,11 +14,12 @@ from typing import Any, cast
 
 from sqlalchemy import text
 from sqlalchemy.engine import CursorResult
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.schemas.grid import GridSaveRow
 from app.services.change_log import write_log
-from app.services.db_errors import DbProblem, refusals_explained
+from app.services.db_errors import DbProblem, is_duplicate, refusals_explained
 from app.services.formatting import change_note, fit, number_text
 from app.services.grid_engine.config import FieldSpec, GridSpec, load_grid_spec
 from app.services.grid_engine.logic import (
@@ -38,6 +39,7 @@ from app.services.grid_engine.ranges import (
     find_overlaps,
     range_of,
     rule_for,
+    with_editable_ranges,
 )
 from app.services.grid_engine.tree import TreeRule, tree_problems, tree_rule_for
 from app.services.save_errors import (
@@ -106,12 +108,16 @@ def list_grids(db: Session) -> list[dict[str, Any]]:
     return [dict(row) for row in rows]
 
 
+def _load_spec(db: Session, grid_code: str) -> GridSpec:
+    return with_editable_ranges(load_grid_spec(db, grid_code))
+
+
 def get_schema(db: Session, grid_code: str) -> GridSpec:
-    return load_grid_spec(db, grid_code)
+    return _load_spec(db, grid_code)
 
 
 def list_rows(db: Session, grid_code: str) -> tuple[GridSpec, list[dict[str, Any]]]:
-    spec = load_grid_spec(db, grid_code)
+    spec = _load_spec(db, grid_code)
     sql = f"SELECT {_select_columns_sql(spec)} FROM {spec.from_clause}"
     if spec.order_by:
         sql += f" ORDER BY {spec.order_by}"
@@ -148,12 +154,23 @@ class _Update:
         return {**self.snapshot, **self.values}
 
 
+def _empty_range(spec: GridSpec, rule: RangeRule | None, values: Mapping[str, Any]) -> str | None:
+    if rule is None or rule.single_sizes:
+        return None
+    covered = range_of(rule, values)
+    if covered is None or covered.low != covered.high:
+        return None
+    low, high = spec.labels[rule.low], spec.labels[rule.high]
+    return f"「{low}」必須小於「{high}」，否則沒有任何尺寸符合"
+
+
 def _plan_save(spec: GridSpec, rows: list[GridSaveRow]) -> tuple[list[_Insert], list[_Update]]:
     """Work out what actually changed and check it, without touching the
     database. Raises SaveValidationError with every problem found."""
     update_fields = [f for f in spec.fields if f.editable_on_update]
     insert_fields = [f for f in spec.fields if f.editable_on_insert]
     range_rule = rule_for(spec)
+    range_columns = (range_rule.low, range_rule.high) if range_rule else ()
 
     issues: list[SaveIssue] = []
     inserts: list[_Insert] = []
@@ -174,18 +191,9 @@ def _plan_save(spec: GridSpec, rows: list[GridSaveRow]) -> tuple[list[_Insert], 
                     issues.append(SaveIssue(idx, name, (f.column_name,), problem))
             for columns, problem in check_row(spec, row.values):
                 issues.append(SaveIssue(idx, name, columns, problem))
-            if range_rule is not None and not range_rule.single_sizes:
-                new_range = range_of(range_rule, row.values)
-                if new_range is not None and new_range.low == new_range.high:
-                    low, high = spec.labels[range_rule.low], spec.labels[range_rule.high]
-                    issues.append(
-                        SaveIssue(
-                            idx,
-                            name,
-                            (range_rule.low, range_rule.high),
-                            f"「{low}」必須小於「{high}」，否則沒有任何尺寸符合",
-                        )
-                    )
+            empty = _empty_range(spec, range_rule, row.values)
+            if empty:
+                issues.append(SaveIssue(idx, name, range_columns, empty))
 
             key = compute_record_key(spec, row.values)
             if key in new_keys:
@@ -220,6 +228,10 @@ def _plan_save(spec: GridSpec, rows: list[GridSaveRow]) -> tuple[list[_Insert], 
         groups = {f.order_group for f in changed if f.order_group}
         for columns, problem in check_row(spec, update.merged, groups=groups):
             issues.append(SaveIssue(idx, update.name, columns, problem))
+        if any(f.column_name in range_columns for f in changed):
+            empty = _empty_range(spec, range_rule, update.merged)
+            if empty:
+                issues.append(SaveIssue(idx, update.name, range_columns, empty))
         updates.append(update)
 
     if issues:
@@ -266,6 +278,67 @@ def _duplicate_error(
         duplicates=[f"{name}：{message}"],
         issues=[SaveIssue(row, name, columns, message)],
     )
+
+
+def _update_duplicate_error(db: Session, spec: GridSpec, u: _Update, problem: DbProblem) -> SaveConflictError:
+    # Runs after the rollback, so the row is as it was loaded. It has what the
+    # request doesn't (形狀 of R角大小) but the unique key may be about.
+    values = {**_load_row(db, spec, u.snapshot), **u.values}
+    return _duplicate_error(db, spec, u.row, u.name, values, problem)
+
+
+def _write_update(db: Session, spec: GridSpec, u: _Update, *, updated_by: str) -> int:
+    """How many rows were still as the page loaded them, and are changed now."""
+    params: dict[str, Any] = {
+        f"set_{f.column_name}": bind_value(f, u.values.get(f.column_name)) for f in u.changed
+    }
+    params["acting_user"] = updated_by
+    set_clauses = [f"p.`{f.column_name}` = :set_{f.column_name}" for f in u.changed]
+    key_fields = [f for f in spec.fields if f.is_key]
+    where_clauses = [
+        _still_as_loaded(f, u.snapshot.get(f.column_name), f"old_{f.column_name}", params)
+        for f in dict.fromkeys([*key_fields, *u.changed])
+    ]
+    sql = (
+        f"UPDATE `{spec.table_name}` p SET {', '.join(set_clauses)}, "
+        "p.`updated_by` = :acting_user, p.`updated_at` = NOW() "
+        f"WHERE {' AND '.join(where_clauses)}"
+    )
+    # UPDATE via text() always returns a CursorResult (.rowcount is valid
+    # at runtime); Session.execute()'s declared return type is the more
+    # general Result, so tell mypy what we already know is true here.
+    return cast(CursorResult, db.execute(text(sql), params)).rowcount
+
+
+def _write_updates(
+    db: Session, spec: GridSpec, updates: list[_Update], *, updated_by: str
+) -> Iterator[tuple[_Update, int]]:
+    """Each update with the number of rows it changed. When one range moves to
+    where another one is only just leaving, the unique key refuses it halfway
+    although the end result is fine. MySQL then undoes just that statement, so
+    it is tried again once the others are written; what is refused even then
+    really is a duplicate."""
+    waiting, stuck = updates, False
+    while waiting:
+        refused: list[_Update] = []
+        for u in waiting:
+            with refusals_explained(
+                db,
+                spec.labels,
+                row=u.row,
+                name=u.name,
+                on_duplicate=partial(_update_duplicate_error, db, spec, u),
+            ):
+                try:
+                    count = _write_update(db, spec, u, updated_by=updated_by)
+                except IntegrityError as exc:
+                    if stuck or not is_duplicate(exc):
+                        raise
+                    refused.append(u)
+                    continue
+            yield u, count
+        stuck = len(refused) == len(waiting)
+        waiting = refused
 
 
 def _duplicate_details(
@@ -371,7 +444,7 @@ def _check_tree(db: Session, spec: GridSpec, rule: TreeRule, written: list[_Writ
 
 
 def save_rows(db: Session, grid_code: str, rows: list[GridSaveRow], *, acting_user: str) -> GridSaveOutcome:
-    spec = load_grid_spec(db, grid_code)
+    spec = _load_spec(db, grid_code)
     inserts, updates = _plan_save(spec, rows)
     if not inserts and not updates:
         return GridSaveOutcome(0, 0, [])
@@ -391,41 +464,19 @@ def save_rows(db: Session, grid_code: str, rows: list[GridSaveRow], *, acting_us
     # change_log keeps the full name; this column is often shorter.
     updated_by = fit(acting_user, spec.columns["updated_by"].max_length)
 
-    for u in updates:
-        params: dict[str, Any] = {
-            f"set_{f.column_name}": bind_value(f, u.values.get(f.column_name)) for f in u.changed
-        }
-        params["acting_user"] = updated_by
-        set_clauses = [f"p.`{f.column_name}` = :set_{f.column_name}" for f in u.changed]
-        where_clauses = [
-            _still_as_loaded(f, u.snapshot.get(f.column_name), f"old_{f.column_name}", params)
-            for f in dict.fromkeys([*key_fields, *u.changed])
-        ]
-        sql = (
-            f"UPDATE `{spec.table_name}` p SET {', '.join(set_clauses)}, "
-            "p.`updated_by` = :acting_user, p.`updated_at` = NOW() "
-            f"WHERE {' AND '.join(where_clauses)}"
-        )
-        # UPDATE via text() always returns a CursorResult (.rowcount is valid
-        # at runtime); Session.execute()'s declared return type is the more
-        # general Result, so tell mypy what we already know is true here.
-        with refusals_explained(
-            db,
-            spec.labels,
-            row=u.row,
-            name=u.name,
-            on_duplicate=partial(_duplicate_error, db, spec, u.row, u.name, u.merged),
-        ):
-            result = cast(CursorResult, db.execute(text(sql), params))
-        if result.rowcount == 0:
+    for u, count in _write_updates(db, spec, updates, updated_by=updated_by):
+        if count == 0:
             conflicts.append(u.name)
             changed_columns = tuple(f.column_name for f in u.changed)
             issues.append(SaveIssue(u.row, u.name, changed_columns, "已被其他人修改或刪除"))
-        elif result.rowcount > 1:
-            message = f"資料庫裡有 {result.rowcount} 筆同樣的資料，無法判斷要改哪一筆，請聯絡資料庫管理者"
+        elif count > 1:
+            message = f"資料庫裡有 {count} 筆同樣的資料，無法判斷要改哪一筆，請聯絡資料庫管理者"
             duplicates.append(f"{u.name}：{message}")
             issues.append(SaveIssue(u.row, u.name, tuple(f.column_name for f in key_fields), message))
         else:
+            # Under the key it has from now on, like a renamed 公差段: that is
+            # what 「看這一筆的修改紀錄」 looks for. The note has the old one.
+            record_key = compute_record_key(spec, u.merged)
             for f in u.changed:
                 old, new = u.snapshot.get(f.column_name), u.values.get(f.column_name)
                 action = "修改"
@@ -433,7 +484,7 @@ def save_rows(db: Session, grid_code: str, rows: list[GridSaveRow], *, acting_us
                     action = "停用" if cell_text(new) == "停用" else "啟用"
                 elif f.data_type in ("I", "N"):
                     old, new = number_text(old), number_text(new)
-                log_rows.append((action, u.name, change_note(f.label, old, new)))
+                log_rows.append((action, record_key, change_note(f.label, old, new)))
 
     if conflicts or duplicates:
         db.rollback()

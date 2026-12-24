@@ -71,6 +71,10 @@ def error_code(exc: DBAPIError) -> int | None:
     return args[0] if args and isinstance(args[0], int) else None
 
 
+def is_duplicate(exc: DBAPIError) -> bool:
+    return error_code(exc) in _DUPLICATE_CODES
+
+
 def is_unreachable(exc: DBAPIError) -> bool:
     return error_code(exc) in _UNREACHABLE_CODES
 

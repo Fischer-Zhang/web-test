@@ -15,6 +15,8 @@ export interface GridRow {
   /** Only for a row added to a tree (utils/gridTree.ts): the row it was put
    * below, null for the top level. */
   below?: GridRow | null;
+  /** Only for a row that took over part of another's range (utils/gridRange.ts): that row's uid. */
+  cutFrom?: number;
 }
 
 export interface RowFilter {

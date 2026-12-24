@@ -36,11 +36,19 @@ class GridFieldSchema(BaseModel):
     decimals: int | None
 
 
+class GridRange(BaseModel):
+    """The two columns that say which sizes a row is for: low < size <= high."""
+
+    low: str
+    high: str
+
+
 class GridSchemaResponse(BaseModel):
     grid_code: str
     title: str
     subtitle: str | None
     fields: list[GridFieldSchema]
+    size_range: GridRange | None
 
 
 class GridRowsResponse(BaseModel):

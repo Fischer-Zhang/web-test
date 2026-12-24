@@ -21,11 +21,11 @@
 # - The Content-Security-Policy is sent as Content-Security-Policy-REPORT-ONLY
 #   for the first rollout, on purpose: the browser only logs what it would have
 #   blocked instead of breaking a page. Open the site with DevTools' Console
-#   showing and click through every page; if no "[Report Only] Refused to ..."
-#   lines appear, make it enforcing by renaming the header to
-#   Content-Security-Policy AND appending "; frame-ancestors 'none'" (browsers
-#   ignore frame-ancestors in report-only mode, which is why embedding in a
-#   frame is blocked by X-Frame-Options in the meantime).
+#   showing, click through every page, then filter the messages for "Content
+#   Security Policy". If there are none, make it enforcing by renaming the
+#   header to Content-Security-Policy AND appending "; frame-ancestors 'none'"
+#   (browsers ignore frame-ancestors in report-only mode, which is why
+#   embedding in a frame is blocked by X-Frame-Options in the meantime).
 # - The policy is as tight as the app allows: it loads only same-origin
 #   scripts/styles/fonts and talks only to its own /api. 'unsafe-inline' for
 #   styles is a precaution for Element Plus; data: images cover the inline

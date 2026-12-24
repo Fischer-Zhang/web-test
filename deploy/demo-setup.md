@@ -34,9 +34,12 @@ npm run build
 
 ```bat
 cd /d C:\apps\web-test
+set PATH=%PATH%;C:\Program Files\MySQL\MySQL Server 8.0\bin
 mysql --default-character-set=utf8mb4 -u root -p < db\demo_setup.sql
 mysql --default-character-set=utf8mb4 -u root -p param_store_demo < db\link_corner_radius.sql
 ```
+
+`set PATH` 那行讓 cmd 找得到 `mysql`（MySQL 安裝時不會自動加），只對這個視窗有效。MySQL 裝在別的資料夾就換成你的路徑。
 
 `demo_setup.sql` 會做的事（細節見檔案內註解）：
 - 建立全新的 `param_store_demo` schema。
@@ -175,6 +178,7 @@ demo 網址是 `https://<主機IP>:8444`（這個 IP 必須在上面的站台位
 
   ```bat
   cd /d C:\apps\web-test
+  set PATH=%PATH%;C:\Program Files\MySQL\MySQL Server 8.0\bin
   nssm stop webapp-backend-demo
   mysqldump --default-character-set=utf8mb4 -u root -p param_store_demo app_users app_refresh_tokens alembic_version > %TEMP%\demo_accounts.sql
   mysql -u root -p -e "DROP DATABASE param_store_demo"

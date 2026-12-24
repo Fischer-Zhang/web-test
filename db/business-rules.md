@@ -366,8 +366,8 @@ FLUSH PRIVILEGES;
 
 - 政策是依前端實際載入的資源收到最緊：只允許同源的 script／style／font／連線；`img-src` 加 `data:` 是為了 `index.html` 內嵌的 favicon；`style-src` 保守允許 `'unsafe-inline'` 給 Element Plus。
 - **不加 HSTS**：瀏覽器不對 IP 位址套用 HSTS（demo 用 IP 連），而且 `tls internal` 的自簽憑證下，HSTS 一旦卡住，憑證信任出問題連點過警告的機會都沒有。哪天站台有了正式網域名稱與公開信任的憑證再加。
-- **改成強制的步驟**：用瀏覽器開站台、打開 DevTools Console，把每個頁面點過一輪；沒有出現 `[Report Only] Refused to ...` 就把 Caddyfile 裡的標頭名稱 `Content-Security-Policy-Report-Only` 改成 `Content-Security-Policy`，**並在政策字串結尾補上 `; frame-ancestors 'none'`**（該指令在 report-only 模式會被瀏覽器忽略，所以這段期間防被嵌入框架靠的是 `X-Frame-Options`），再部署一次。
-- 驗證：官方 Caddy 2.11.9 映像檔 `caddy validate` 通過；用 repo 檔案裡抽出來的 snippet 原文跑 Caddy 容器，實測五個標頭在靜態檔、SPA fallback、反向代理的 `/api/*` 三種回應上都有、各一次；無頭 Chromium 走過整個 app（登入含錯誤提示、全部路由、7 個通用表格、鋼種編輯、三個彈出視窗，24 次載入與互動）零違規、沒有空白頁，三個故意違規的對照（連線、行內 script、外部圖片）都被偵測到，注入的 script 確實被擋下。
+- **改成強制的步驟**：用瀏覽器開站台、打開 DevTools Console，把每個頁面點過一輪，再用 Console 的篩選框找 `Content Security Policy`；一筆都沒有，就把 Caddyfile 裡的標頭名稱 `Content-Security-Policy-Report-Only` 改成 `Content-Security-Policy`，**並在政策字串結尾補上 `; frame-ancestors 'none'`**（該指令在 report-only 模式會被瀏覽器忽略，所以這段期間防被嵌入框架靠的是 `X-Frame-Options`），再部署一次。
+- 驗證：官方 Caddy 2.11.9 映像檔 `caddy validate` 通過；用 repo 檔案裡抽出來的 snippet 原文跑 Caddy 容器，實測五個標頭在靜態檔、SPA fallback、反向代理的 `/api/*` 三種回應上都有、各一次；無頭 Chromium 走過整個 app（登入含錯誤提示、全部路由、7 個通用表格、鋼種編輯、三個彈出視窗，24 次載入與互動）零違規、沒有空白頁，三個故意違規的對照（連線、行內 script、外部圖片）都被偵測到，注入的 script 確實被擋下。第 17 節的版本再以**強制模式**走過全部操作流程（正式 build、三種角色），同樣零違規。
 
 ### 16.5 這一輪全部改動的主機更新步驟
 
@@ -432,7 +432,9 @@ Excel 和網頁共用同一份資料庫，所以資料的意義必須一致：`c
 
 ### 17.4 主機更新步驟
 
-這一版沒有 migration，也不需要補 GRANT：
+這一版本身沒有 migration，也不需要補 GRANT。
+
+⚠️ **主機如果還沒更新過第 16 節的版本，要先照 16.5 檢查 `JWT_SECRET` 並跑 migration，再部署**，順序反過來會連登入都壞。不確定的話，照 `deploy/demo-setup.md` 第 3 步設好環境變數後執行 `alembic current`，顯示 `e0eb00345dda (head)` 才表示已經跑過。
 
 1. 合進 `main`，在主機上跑 `deploy\deploy.ps1`。
 2. 用 root 對 `param_store_demo` 執行一次 `db\link_corner_radius.sql`（指令見 `deploy/demo-setup.md` 第 2 步）。之後如果重建 demo 的資料，要再執行一次，完整步驟在同一份文件的第 6 節。

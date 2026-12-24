@@ -3,6 +3,7 @@ from __future__ import annotations
 from fastapi import FastAPI, Request, Response
 from starlette.middleware.base import BaseHTTPMiddleware
 
+from app.api.errors import register_error_handlers
 from app.api.routes import admin_users as admin_users_routes
 from app.api.routes import anneal_report as anneal_report_routes
 from app.api.routes import auth as auth_routes
@@ -13,6 +14,8 @@ from app.api.routes import grids as grids_routes
 from app.api.routes import health as health_routes
 from app.api.routes import lookups as lookups_routes
 from app.api.routes import overview as overview_routes
+from app.api.routes import prop_catalog as prop_catalog_routes
+from app.api.routes import resolve as resolve_routes
 from app.api.routes import steel_grades as steel_grades_routes
 from app.api.routes import tolerances as tolerances_routes
 from app.core.config import get_settings
@@ -44,12 +47,15 @@ def create_app() -> FastAPI:
     get_settings().check_safe_to_serve()
     app = FastAPI(title="參數主控台 API", version="0.1.0")
     app.add_middleware(SimpleCsrfMiddleware)
+    register_error_handlers(app)
     app.include_router(health_routes.router)
     app.include_router(auth_routes.router)
     app.include_router(dashboard_routes.router)
     app.include_router(overview_routes.router)
     app.include_router(change_log_routes.router)
     app.include_router(grids_routes.router)
+    app.include_router(prop_catalog_routes.router)
+    app.include_router(resolve_routes.router)
     app.include_router(steel_grades_routes.router)
     app.include_router(lookups_routes.router)
     app.include_router(tolerances_routes.router)

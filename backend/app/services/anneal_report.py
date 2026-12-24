@@ -6,27 +6,34 @@ says "標準+客製條件並列"). Read-only, no write path at all.
 
 from __future__ import annotations
 
-from sqlalchemy import select, text
+from sqlalchemy import and_, select, text
 from sqlalchemy.orm import Session
 
-from app.models.legacy import SteelAnnealing, SteelGrade
+from app.models.legacy import SteelAnnealing, SteelComposition, SteelGrade
 from app.schemas.anneal_report import CustomAnnealRow, StandardAnnealRow
+from app.services.steel_grades import composition_text
 
 
 def _standard_rows(db: Session) -> list[StandardAnnealRow]:
     stmt = (
-        select(SteelGrade, SteelAnnealing)
+        select(SteelGrade, SteelAnnealing, SteelComposition)
         .join(SteelAnnealing, SteelAnnealing.grade_id == SteelGrade.id)
+        .outerjoin(
+            SteelComposition,
+            and_(SteelComposition.grade_id == SteelGrade.id, SteelComposition.element == "C"),
+        )
         .where(SteelGrade.status == "使用中")
         .order_by(SteelGrade.name)
     )
     rows = []
-    for grade, annealing in db.execute(stmt):
+    for grade, annealing, carbon in db.execute(stmt):
         rows.append(
             StandardAnnealRow(
                 grade_name=grade.name,
                 standard=grade.standard,
                 category=grade.category,
+                carbon=composition_text(carbon) if carbon is not None else None,
+                anneal_type=annealing.anneal_type,
                 hold_temp=annealing.hold_temp,
                 hold_hours=float(annealing.hold_hours) if annealing.hold_hours is not None else None,
                 heat_rate=annealing.heat_rate,
@@ -48,7 +55,7 @@ def _custom_rows(db: Session) -> list[CustomAnnealRow]:
             "SELECT customer_product, model_category, steel_grade, size_min_mm, size_max_mm, "
             "anneal_pass_no, soak_temp, soak_hours, hardness_min, hardness_max, hardness_target "
             "FROM anneal_preset_custom WHERE is_active = 1 "
-            "ORDER BY customer_product, model_category, steel_grade, anneal_pass_no"
+            "ORDER BY customer_product, model_category, steel_grade, size_max_mm, size_min_mm, anneal_pass_no"
         )
     ).mappings()
     return [

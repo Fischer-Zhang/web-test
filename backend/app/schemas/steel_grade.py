@@ -2,15 +2,15 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, FiniteFloat
 
 
 class CompositionPayload(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     element: str
-    min_pct: float | None = None
-    max_pct: float | None = None
+    min_pct: FiniteFloat | None = None
+    max_pct: FiniteFloat | None = None
     # Canonical display text ("0.06-0.08", "≤0.030", "≥0.20"). The frontend
     # owns deciding whether a row was actually touched this edit: an
     # untouched element is echoed back exactly as loaded (see
@@ -21,25 +21,38 @@ class CompositionPayload(BaseModel):
 
 
 class AnnealingPayload(BaseModel):
+    """As typed. Everything may be missing or fractional here on purpose: the
+    service then answers "保溫溫度 不可空白", where a stricter type would
+    only make Pydantic answer in terms the page can't show."""
+
+    ac1_temp: FiniteFloat | None = None
+    anneal_type: str | None = None
+    hold_temp: FiniteFloat | None = None
+    hold_hours: FiniteFloat | None = None
+    heat_rate: FiniteFloat | None = None
+    cool_rate: FiniteFloat | None = None
+    cool_to_temp: FiniteFloat | None = None
+    hrb_min: FiniteFloat | None = None
+    hrb_max: FiniteFloat | None = None
+
+
+class AnnealingDetail(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    ac1_temp: int | None = None
-    anneal_type: str | None = None
+    ac1_temp: int | None
+    anneal_type: str | None
     hold_temp: int
-    hold_hours: float | None = None
+    hold_hours: float | None
     heat_rate: int
     cool_rate: int
     cool_to_temp: int
-    hrb_min: float | None = None
-    hrb_max: float | None = None
-
-
-class AnnealingDetail(AnnealingPayload):
+    hrb_min: float | None
+    hrb_max: float | None
     # STORED GENERATED in the database (db/business-rules.md §6) -- read-only,
     # never part of a save request.
-    heat_hours: float | None = None
-    cool_hours: float | None = None
-    hrb_center: float | None = None
+    heat_hours: float | None
+    cool_hours: float | None
+    hrb_center: float | None
 
 
 class SteelGradeListItem(BaseModel):

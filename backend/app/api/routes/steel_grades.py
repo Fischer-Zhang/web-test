@@ -13,11 +13,7 @@ from app.schemas.steel_grade import (
     SteelGradeSaveResult,
 )
 from app.services import steel_grades as service
-from app.services.steel_grades import (
-    SteelGradeConflictError,
-    SteelGradeNotFoundError,
-    SteelGradeValidationError,
-)
+from app.services.steel_grades import SteelGradeNotFoundError
 
 router = APIRouter(prefix="/api/steel-grades", tags=["steel-grades"])
 
@@ -52,12 +48,7 @@ def create_steel_grade(
     db: Session = Depends(get_db),
     user: AppUser = Depends(require_role(UserRole.editor, UserRole.admin)),
 ) -> SteelGradeSaveResult:
-    try:
-        grade = service.create_steel_grade(db, body, acting_user=user.display_name)
-    except SteelGradeValidationError as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail={"errors": exc.errors}) from exc
-    except SteelGradeConflictError as exc:
-        raise HTTPException(status.HTTP_409_CONFLICT, detail={"message": exc.message}) from exc
+    grade = service.create_steel_grade(db, body, acting_user=user.display_name)
     return SteelGradeSaveResult(id=grade.id, version=grade.version)
 
 
@@ -72,8 +63,4 @@ def update_steel_grade(
         grade = service.update_steel_grade(db, grade_id, body, acting_user=user.display_name)
     except SteelGradeNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "找不到這個鋼種") from None
-    except SteelGradeValidationError as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail={"errors": exc.errors}) from exc
-    except SteelGradeConflictError as exc:
-        raise HTTPException(status.HTTP_409_CONFLICT, detail={"message": exc.message}) from exc
     return SteelGradeSaveResult(id=grade.id, version=grade.version)

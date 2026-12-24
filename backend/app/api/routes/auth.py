@@ -1,19 +1,20 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import ACCESS_COOKIE_NAME, REFRESH_COOKIE_NAME, get_current_user
 from app.core.config import get_settings
-from app.core.constants import LOGIN_LOCKOUT_MINUTES, MAX_FAILED_LOGIN_ATTEMPTS
+from app.core.constants import LOGIN_LOCKOUT_MINUTES, MIN_PASSWORD_LENGTH
 from app.core.security import (
     DUMMY_PASSWORD_HASH,
     create_access_token,
     decode_access_token,
+    hash_password,
     hash_refresh_token,
     new_refresh_token,
     verify_password,
@@ -21,21 +22,11 @@ from app.core.security import (
 from app.db.session import get_db
 from app.models.app_refresh_token import AppRefreshToken
 from app.models.app_user import AppUser
-from app.schemas.auth import CurrentUser, LoginRequest
+from app.schemas.auth import ChangePasswordRequest, CurrentUser, LoginRequest
+from app.services.admin_users import revoke_sessions
+from app.services.login_guard import count_attempt, is_locked_out
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
-
-
-def _aware(value: datetime) -> datetime:
-    """DATETIME columns come back naive (no tzinfo) via PyMySQL; this module
-    treats them as UTC, the same convention refresh() below applies inline to
-    AppRefreshToken.expires_at.
-    """
-    return value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
-
-
-def _is_locked_out(user: AppUser, now: datetime) -> bool:
-    return user.locked_until is not None and _aware(user.locked_until) > now
 
 
 def _settings():
@@ -72,17 +63,22 @@ def _clear_auth_cookies(response: Response) -> None:
     response.delete_cookie(REFRESH_COOKIE_NAME, path="/api/auth", domain=settings.cookie_domain)
 
 
+def _start_session(db: Session, response: Response, user: AppUser) -> None:
+    """Commits, then hands the browser its two cookies."""
+    access_token = create_access_token(
+        user_id=user.id, role=user.role.value, session_version=user.session_version
+    )
+    raw_refresh, refresh_hash, expires_at = new_refresh_token()
+    db.add(AppRefreshToken(user_id=user.id, token_hash=refresh_hash, expires_at=expires_at))
+    db.commit()
+    _set_auth_cookies(response, access_token=access_token, refresh_token=raw_refresh)
+
+
 @router.post("/login", response_model=CurrentUser)
 def login(body: LoginRequest, response: Response, db: Session = Depends(get_db)) -> AppUser:
     user = db.scalar(select(AppUser).where(AppUser.username == body.username))
     if user is not None:
-        # Serialise concurrent attempts on the same account. Without this, a
-        # burst of parallel requests would all read the same
-        # failed_login_attempts (and all see "not locked") before any of
-        # them committed an increment -- N password guesses for the price of
-        # one counted failure. Taking the row lock *before* looking at the
-        # counter makes each attempt see the previous one's result (same
-        # idea as services/admin_users.py _locked_active_admin_ids). Only
+        # Taken before the failure counter is read: see count_attempt(). Only
         # for accounts that exist: FOR UPDATE on a username that isn't there
         # would take a gap lock on the index instead.
         db.refresh(user, with_for_update=True)
@@ -92,48 +88,65 @@ def login(body: LoginRequest, response: Response, db: Session = Depends(get_db))
     # account's real hash if it exists, a throwaway one if not -- so that how
     # long the answer takes doesn't reveal whether the username exists, is
     # inactive or is locked out (an unknown user used to answer in ~7 ms, a
-    # real one in ~50). The verdict is only looked at further down, after the
-    # lockout check: a locked account is refused even with the right password,
-    # and an unknown user is refused whatever the throwaway hash says.
+    # real one in ~50).
     password_ok = verify_password(
         body.password, user.password_hash if user is not None else DUMMY_PASSWORD_HASH
     )
 
-    # Same message in every rejection branch below, so the response text
-    # can't be used to tell wrong password / locked out / unknown username
-    # apart either. (What is left of a timing difference is a database round
-    # trip or two: an existing account also takes the row lock and, on a
-    # failure, writes its counter.)
-    invalid_credentials = HTTPException(status.HTTP_401_UNAUTHORIZED, "帳號或密碼錯誤")
+    if user is None or not user.is_active or not count_attempt(user, password_ok=password_ok, now=now):
+        db.commit()
+        # The same message whether the password was wrong, the account is
+        # locked or inactive, or there is no such user, so that it can't be
+        # used to tell them apart either. (What is left of a timing difference
+        # is a database round trip or two.)
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "帳號或密碼錯誤")
 
-    if user is not None and user.locked_until is not None:
-        if _is_locked_out(user, now):
-            raise invalid_credentials
-        # Lockout window elapsed on its own: start a fresh attempt count
-        # rather than leaving a stale lock/counter around forever.
-        user.failed_login_attempts = 0
-        user.locked_until = None
-
-    if user is None or not user.is_active or not password_ok:
-        if user is not None and user.is_active:
-            user.failed_login_attempts += 1
-            if user.failed_login_attempts >= MAX_FAILED_LOGIN_ATTEMPTS:
-                user.locked_until = now + timedelta(minutes=LOGIN_LOCKOUT_MINUTES)
-            db.commit()
-        raise invalid_credentials
-
-    user.failed_login_attempts = 0
-    user.locked_until = None
-    access_token = create_access_token(
-        user_id=user.id, role=user.role.value, session_version=user.session_version
-    )
-    raw_refresh, refresh_hash, expires_at = new_refresh_token()
-    db.add(AppRefreshToken(user_id=user.id, token_hash=refresh_hash, expires_at=expires_at))
-    user.last_login_at = now
-    db.commit()
-
-    _set_auth_cookies(response, access_token=access_token, refresh_token=raw_refresh)
+    # On the database's clock, like every other time the pages show.
+    user.last_login_at = func.now()
+    _start_session(db, response, user)
     return user
+
+
+@router.post("/change-password", response_model=CurrentUser)
+def change_password(
+    body: ChangePasswordRequest,
+    response: Response,
+    db: Session = Depends(get_db),
+    user: AppUser = Depends(get_current_user),
+) -> AppUser:
+    """Everything that can go wrong here is a 422, a wrong current password
+    included: a 401 means "session over" to the page, which would renew the
+    session and send the request again -- counting the mistake twice."""
+    if len(body.new_password) < MIN_PASSWORD_LENGTH:
+        raise _refused(f"新密碼至少要 {MIN_PASSWORD_LENGTH} 個字")
+    if body.new_password == body.current_password:
+        raise _refused("新密碼不可以和目前的密碼相同")
+
+    db.refresh(user, with_for_update=True)
+    now = datetime.now(timezone.utc)
+    current_ok = verify_password(body.current_password, user.password_hash)
+    if not count_attempt(user, password_ok=current_ok, now=now):
+        locked = is_locked_out(user, now)
+        db.commit()
+        # Unlike at the login page, there is nothing to hide from someone who
+        # is logged in to this very account.
+        raise _refused(
+            f"輸錯太多次，這個帳號暫時鎖定，請 {LOGIN_LOCKOUT_MINUTES} 分鐘後再試"
+            if locked
+            else "目前的密碼不正確"
+        )
+
+    user.password_hash = hash_password(body.new_password)
+    # Whoever else is logged in to this account has to know the new password
+    # from here on; this browser gets a new session.
+    revoke_sessions(db, user)
+    db.flush()
+    _start_session(db, response, user)
+    return user
+
+
+def _refused(message: str) -> HTTPException:
+    return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, {"errors": [f"‧{message}"]})
 
 
 @router.post("/refresh", response_model=CurrentUser)

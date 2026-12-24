@@ -4,6 +4,7 @@ import threading
 import time
 from uuid import uuid4
 
+from app.core.constants import MAX_FAILED_LOGIN_ATTEMPTS
 from app.core.security import hash_password
 from app.db.session import SessionLocal
 from app.models.app_refresh_token import AppRefreshToken
@@ -58,6 +59,7 @@ def test_create_list_and_duplicate_conflict(admin_client):
         headers=CSRF_HEADERS,
     )
     assert dup_resp.status_code == 409
+    assert dup_resp.json()["detail"] == {"reason": "duplicate", "message": f"帳號「{username}」已存在"}
 
 
 def test_update_role_display_name_and_password(admin_client, db_session):
@@ -281,6 +283,37 @@ def test_revoked_user_can_log_in_again_with_the_password(admin_client, db_sessio
     )
     assert relogin.status_code == 200
     assert target.get("/api/auth/me").status_code == 200
+
+
+def test_a_password_reset_ends_the_lockout_and_every_session(admin_client, db_session):
+    user_id, target, _ = _create_and_login_target(admin_client, db_session)
+    username = target.get("/api/auth/me").json()["username"]
+
+    def log_in(password: str) -> int:
+        body = {"username": username, "password": password}
+        return target.post("/api/auth/login", json=body, headers=CSRF_HEADERS).status_code
+
+    for _ in range(MAX_FAILED_LOGIN_ATTEMPTS):
+        assert log_in("wrong") == 401
+    assert log_in("StrongPass1") == 401  # locked by now
+    assert target.get("/api/auth/me").status_code == 200
+
+    resp = admin_client.put(
+        f"/api/admin/users/{user_id}", json={"password": "NewStrongPass2"}, headers=CSRF_HEADERS
+    )
+    assert resp.status_code == 200
+    assert target.get("/api/auth/me").status_code == 401
+    assert target.post("/api/auth/refresh", headers=CSRF_HEADERS).status_code == 401
+    assert log_in("NewStrongPass2") == 200
+
+
+def test_resetting_ones_own_password_keeps_one_logged_in(admin_client):
+    me = admin_client.get("/api/auth/me").json()
+    resp = admin_client.put(
+        f"/api/admin/users/{me['id']}", json={"password": "NewStrongPass2"}, headers=CSRF_HEADERS
+    )
+    assert resp.status_code == 200
+    assert admin_client.get("/api/auth/me").status_code == 200
 
 
 def test_deactivating_kills_an_already_issued_access_token_immediately(admin_client, db_session):

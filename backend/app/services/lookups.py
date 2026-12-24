@@ -1,14 +1,17 @@
 """Dropdown value lists, port of VBA ConsoleCore.LoadLists
 (db/business-rules.md §2): three are live DISTINCT queries against the
 database, two are static lists maintained in this file rather than queried.
+The last three are for 預設值查詢: what it can be asked about.
 """
 
 from __future__ import annotations
 
-from sqlalchemy import distinct, select
+from collections.abc import Iterable
+
+from sqlalchemy import distinct, select, text
 from sqlalchemy.orm import Session
 
-from app.models.legacy import SteelAnnealing, SteelGrade
+from app.models.legacy import SteelAnnealing, SteelGrade, ToleranceSegment
 
 STATUS_VALUES = ["使用中", "停用"]
 # Order matches the original "清單" worksheet's E column, not alphabetical.
@@ -28,6 +31,17 @@ class LookupNotFoundError(Exception):
         self.name = name
 
 
+def _in_use(db: Session, table: str, column: str) -> list[str]:
+    sql = f"SELECT DISTINCT {column} FROM {table} WHERE is_active = 1 ORDER BY {column}"
+    return [v for v in db.scalars(text(sql)) if v]
+
+
+def _together(first: Iterable[str], second: Iterable[str]) -> list[str]:
+    """Not a UNION: the tables were not all created with the same collation,
+    and MySQL refuses to compare their texts."""
+    return list(dict.fromkeys([*first, *second]))
+
+
 def list_lookup(db: Session, name: str) -> list[str]:
     if name == "standards":
         return [
@@ -44,6 +58,14 @@ def list_lookup(db: Session, name: str) -> list[str]:
             .order_by(SteelAnnealing.anneal_type)
         )
         return [v for v in rows if v]
+    if name == "shapes":
+        shapes = db.scalars(select(distinct(ToleranceSegment.shape)).order_by(ToleranceSegment.shape))
+        return _together(shapes, _in_use(db, "corner_radius", "shape"))
+    if name == "steel-names":
+        names = db.scalars(select(SteelGrade.name).order_by(SteelGrade.name))
+        return _together(names, _in_use(db, "anneal_preset_custom", "steel_grade"))
+    if name == "customers":
+        return _in_use(db, "anneal_preset_custom", "customer_product")
     if name == "statuses":
         return STATUS_VALUES
     if name == "elements":

@@ -16,6 +16,7 @@ from app.core.security import hash_password
 from app.models.app_refresh_token import AppRefreshToken
 from app.models.app_user import AppUser, UserRole
 from app.schemas.admin_user import AdminUserCreateRequest, AdminUserUpdateRequest
+from app.services.login_guard import forget_attempts
 
 
 class AdminUserValidationError(Exception):
@@ -136,10 +137,14 @@ def update_user(
         user.role = payload.role
     if payload.password is not None:
         user.password_hash = hash_password(payload.password)
+        # Often enough the reason for the reset is a lockout.
+        forget_attempts(user)
     if payload.is_active is not None:
         user.is_active = payload.is_active
-        if not payload.is_active:
-            revoke_sessions(db, user)
+    # A new password is of little use against whoever is already in. (Not for
+    # one's own: that would end the session this request came from.)
+    if payload.is_active is False or (payload.password is not None and not is_self):
+        revoke_sessions(db, user)
 
     db.commit()
     db.refresh(user)

@@ -57,3 +57,68 @@ def test_overview_keyword_with_no_match_returns_empty(viewer_client):
     body = resp.json()
     assert body["total"] == 0
     assert body["items"] == []
+
+
+def _tolerance(db, cleanup, code: str, shape: str) -> int:
+    db.execute(
+        text(
+            "INSERT INTO tolerance_segments"
+            " (code, shape, shape_param, size_gt, size_le, created_by, updated_by)"
+            " VALUES (:c, :s, '直徑', 0, 1, 'pytest', 'pytest')"
+        ),
+        {"c": code, "s": shape},
+    )
+    seg_id = db.execute(text("SELECT LAST_INSERT_ID()")).scalar_one()
+    cleanup.append(("DELETE FROM tolerance_segments WHERE id = :sid", {"sid": seg_id}))
+    cleanup.append(("DELETE FROM tolerance_values WHERE segment_id = :sid", {"sid": seg_id}))
+    db.execute(
+        text("INSERT INTO tolerance_values VALUES (:sid, '冷抽中間品', 0.05, 0.05)"), {"sid": seg_id}
+    )
+    db.commit()
+    return seg_id
+
+
+def _found(client, **params) -> list[str]:
+    resp = client.get("/api/overview", params=params)
+    assert resp.status_code == 200, resp.text
+    return [i["item_key"] for i in resp.json()["items"]]
+
+
+def test_wildcards_are_ordinary_characters(viewer_client, legacy_db):
+    db, cleanup = legacy_db
+    _tolerance(db, cleanup, "PYTEST_1", "PYTEST甲")
+    _tolerance(db, cleanup, "PYTESTX1", "PYTEST乙")
+    assert _found(viewer_client, keyword="PYTEST_1") == ["PYTEST_1|冷抽中間品"]
+    assert _found(viewer_client, keyword="PYTEST%") == []
+
+
+def test_every_word_has_to_appear(viewer_client, legacy_db):
+    db, cleanup = legacy_db
+    _tolerance(db, cleanup, "PYTEST-W1", "PYTEST甲")
+    assert _found(viewer_client, keyword="冷抽中間品 PYTEST甲") == ["PYTEST-W1|冷抽中間品"]
+    assert _found(viewer_client, keyword="冷抽最終品 PYTEST甲") == []
+
+
+def test_what_is_not_in_use_only_shows_when_asked_for(viewer_client, legacy_db):
+    db, cleanup = legacy_db
+    for name, status in (("PYTEST-OV-ON", "使用中"), ("PYTEST-OV-OFF", "停用")):
+        db.execute(
+            text(
+                "INSERT INTO steel_grades (standard, category, name, status, created_by, updated_by)"
+                " VALUES ('PYTEST', 'PYTEST', :n, :s, 'pytest', 'pytest')"
+            ),
+            {"n": name, "s": status},
+        )
+        grade_id = db.execute(text("SELECT LAST_INSERT_ID()")).scalar_one()
+        cleanup.append(("DELETE FROM steel_grades WHERE id = :g", {"g": grade_id}))
+        cleanup.append(("DELETE FROM steel_compositions WHERE grade_id = :g", {"g": grade_id}))
+        db.execute(
+            text("INSERT INTO steel_compositions (grade_id, element, raw_text) VALUES (:g, 'C', '0.1')"),
+            {"g": grade_id},
+        )
+    db.commit()
+    assert _found(viewer_client, keyword="PYTEST-OV") == ["PYTEST-OV-ON"]
+    both = ["PYTEST-OV-ON", "PYTEST-OV-OFF"]
+    assert _found(viewer_client, keyword="PYTEST-OV", include_inactive=True) == both
+    assert _found(viewer_client, keyword="PYTEST-OV", category="材質") == ["PYTEST-OV-ON"]
+    assert _found(viewer_client, keyword="PYTEST-OV", category="尺寸公差") == []

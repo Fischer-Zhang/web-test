@@ -93,7 +93,7 @@ def test_insert_list_update_and_conflict_round_trip(editor_client, legacy_db):
         headers=CSRF_HEADERS,
     )
     assert insert_resp.status_code == 200
-    assert insert_resp.json() == {"inserted": 1, "updated": 0}
+    assert insert_resp.json() == {"inserted": 1, "updated": 0, "warnings": []}
 
     list_resp = editor_client.get("/api/grids/packing")
     row = next(r for r in list_resp.json()["rows"] if r["code"] == code)
@@ -129,7 +129,7 @@ def test_insert_list_update_and_conflict_round_trip(editor_client, legacy_db):
         headers=CSRF_HEADERS,
     )
     assert update_resp.status_code == 200
-    assert update_resp.json() == {"inserted": 0, "updated": 1}
+    assert update_resp.json() == {"inserted": 0, "updated": 1, "warnings": []}
 
     # Replaying the now-stale snapshot (same as before the update above) must
     # be rejected, not silently overwrite what the first update just wrote.
@@ -197,7 +197,7 @@ def test_all_blank_new_row_is_silently_skipped(editor_client):
         headers=CSRF_HEADERS,
     )
     assert resp.status_code == 200
-    assert resp.json() == {"inserted": 0, "updated": 0}
+    assert resp.json() == {"inserted": 0, "updated": 0, "warnings": []}
 
 
 def test_check_schema_rejects_bad_config(editor_client, legacy_db):

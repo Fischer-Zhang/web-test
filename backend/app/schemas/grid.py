@@ -9,6 +9,9 @@ class GridListItem(BaseModel):
     grid_code: str
     title: str
     subtitle: str | None
+    # Lets the pages turn a table name (in change_log, 總覽 and 管理項目) into
+    # this title and a link.
+    table_name: str
 
 
 class GridFieldSchema(BaseModel):
@@ -16,6 +19,8 @@ class GridFieldSchema(BaseModel):
     label: str
     data_type: str
     edit_mode: str
+    # Must be filled: marked required in console_fields, or the column simply
+    # can't be NULL (see FieldSpec.must_fill).
     is_required: bool
     min_value: float | None
     max_value: float | None
@@ -24,6 +29,11 @@ class GridFieldSchema(BaseModel):
     order_group: str | None
     order_seq: int | None
     group_required: bool
+    # Column width in Excel characters (console_fields.width).
+    width: float | None
+    # What the column can store: characters for text, decimals for numbers.
+    max_length: int | None
+    decimals: int | None
 
 
 class GridSchemaResponse(BaseModel):
@@ -57,3 +67,5 @@ class GridSaveRequest(BaseModel):
 class GridSaveResult(BaseModel):
     inserted: int
     updated: int
+    # Saved, but worth a look (e.g. a size that no active row covers).
+    warnings: list[str] = []

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_role
@@ -15,7 +15,6 @@ from app.schemas.grid import (
     GridSchemaResponse,
 )
 from app.services.grid_engine import service as grid_service
-from app.services.grid_engine.errors import GridConflictError, GridValidationError
 
 router = APIRouter(prefix="/api/grids", tags=["grids"])
 
@@ -45,7 +44,7 @@ def get_grid_schema(
                 label=f.label,
                 data_type=f.data_type,
                 edit_mode=f.edit_mode,
-                is_required=f.is_required,
+                is_required=f.must_fill,
                 min_value=f.min_value,
                 max_value=f.max_value,
                 is_key=f.is_key,
@@ -53,6 +52,9 @@ def get_grid_schema(
                 order_group=f.order_group,
                 order_seq=f.order_seq,
                 group_required=f.group_required,
+                width=f.width,
+                max_length=f.column.max_length if f.column else None,
+                decimals=f.column.decimals if f.column else None,
             )
             for f in spec.fields
         ],
@@ -76,13 +78,5 @@ def save_grid_rows(
     db: Session = Depends(get_db),
     user: AppUser = Depends(require_role(UserRole.editor, UserRole.admin)),
 ) -> GridSaveResult:
-    try:
-        result = grid_service.save_rows(db, grid_code, body.rows, acting_user=user.display_name)
-    except GridValidationError as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail={"errors": exc.errors}) from exc
-    except GridConflictError as exc:
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            detail={"conflicts": exc.conflicts, "duplicates": exc.duplicates},
-        ) from exc
-    return GridSaveResult(**result)
+    outcome = grid_service.save_rows(db, grid_code, body.rows, acting_user=user.display_name)
+    return GridSaveResult(inserted=outcome.inserted, updated=outcome.updated, warnings=outcome.warnings)

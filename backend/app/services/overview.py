@@ -4,14 +4,15 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.schemas.overview import OverviewPage, OverviewRow
+from app.services.like import match_all_words
 
 _COLUMNS = """
     item_key, status, category, subcategory, target, item,
     range_text, value_text, unit, source_table, source_id, updated_by, updated_at
 """
 
-# Mirrors VBA SteelConsole.Overview_Search's search: one keyword matched
-# against the columns most likely to contain what someone is looking for.
+# What VBA SteelConsole.Overview_Search looks in. (Excel takes the keyword as
+# one piece; here every word of it has to appear, in any order.)
 _SEARCH_EXPR = "CONCAT_WS(' ', item_key, target, item, subcategory, range_text, value_text)"
 
 # category/source_id/sort_no/item_key: the view itself already carries a
@@ -22,16 +23,31 @@ _SEARCH_EXPR = "CONCAT_WS(' ', item_key, target, item, subcategory, range_text, 
 _ORDER_BY = "category, source_id, sort_no, item_key"
 
 
-def search_overview(db: Session, *, keyword: str = "", page: int = 1, page_size: int = 50) -> OverviewPage:
+# The view has a status per source: 啟用/停用, and 使用中/停用 for steel grades.
+_IN_USE = "status IN ('啟用', '使用中')"
+
+
+def search_overview(
+    db: Session,
+    *,
+    keyword: str = "",
+    category: str = "",
+    include_inactive: bool = False,
+    page: int = 1,
+    page_size: int = 50,
+) -> OverviewPage:
     page = max(page, 1)
     page_size = min(max(page_size, 1), 200)
     offset = (page - 1) * page_size
 
-    where_clause = ""
     params: dict[str, object] = {}
-    if keyword:
-        where_clause = f"WHERE {_SEARCH_EXPR} LIKE :kw"
-        params["kw"] = f"%{keyword}%"
+    conditions = match_all_words(_SEARCH_EXPR, keyword, params)
+    if category:
+        conditions.append("category = :category")
+        params["category"] = category
+    if not include_inactive:
+        conditions.append(_IN_USE)
+    where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
 
     total = db.execute(text(f"SELECT COUNT(*) FROM v_param_overview {where_clause}"), params).scalar_one()
 

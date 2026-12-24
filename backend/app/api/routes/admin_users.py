@@ -32,7 +32,10 @@ def create_user(
     except AdminUserValidationError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail={"errors": exc.errors}) from exc
     except AdminUserConflictError as exc:
-        raise HTTPException(status.HTTP_409_CONFLICT, exc.message) from exc
+        # In the same words as the other pages' saves (app/api/errors.py): a
+        # bare 409 means "changed by someone else, load it again".
+        detail = {"reason": "duplicate", "message": exc.message}
+        raise HTTPException(status.HTTP_409_CONFLICT, detail) from exc
     return AdminUserListItem.model_validate(user)
 
 

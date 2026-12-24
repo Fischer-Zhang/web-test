@@ -25,6 +25,9 @@ def test_report_lists_standard_and_custom_side_by_side(viewer_client):
     assert row["heat_hours"] == 1.7
     assert row["cool_hours"] == 12.0
     assert row["hrb_center"] == 68.0
+    assert row["carbon"] == "0.06-0.08"
+    # Not every grade has its carbon content filled in.
+    assert next(r for r in body["standard"] if r["grade_name"] == "TEST-1010")["carbon"] is None
 
     custom = body["custom"]
     assert any(r["customer_product"] == "測試客戶-測試產品" for r in custom)

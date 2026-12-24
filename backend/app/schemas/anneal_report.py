@@ -7,6 +7,9 @@ class StandardAnnealRow(BaseModel):
     grade_name: str
     standard: str
     category: str
+    # As the steel grade has it, e.g. "0.43-0.48"; None when it isn't filled in.
+    carbon: str | None
+    anneal_type: str | None
     hold_temp: int
     hold_hours: float | None
     heat_rate: int

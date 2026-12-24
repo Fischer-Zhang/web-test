@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from functools import lru_cache
 from uuid import uuid4
 
 import pytest
@@ -66,12 +67,20 @@ def legacy_db():
         db.commit()
 
 
+@lru_cache
+def _password_hash(password: str) -> str:
+    """Argon2 is slow on purpose; hashing the same test password again for
+    every test was a large part of the suite's running time. Logging in still
+    verifies against it for real each time."""
+    return hash_password(password)
+
+
 def _login_as(client: TestClient, db_session, role: UserRole, display_name: str) -> TestClient:
     username = f"{role.value}_{uuid4().hex[:8]}"
     db_session.add(
         AppUser(
             username=username,
-            password_hash=hash_password("pw"),
+            password_hash=_password_hash("pw"),
             display_name=display_name,
             role=role,
             is_active=True,

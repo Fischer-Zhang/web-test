@@ -5,27 +5,55 @@ DoSave (-> save_rows).
 """
 from __future__ import annotations
 
+from collections.abc import Collection, Mapping
+from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
+from functools import partial
 from typing import Any, cast
 
 from sqlalchemy import text
 from sqlalchemy.engine import CursorResult
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.schemas.grid import GridSaveRow
 from app.services.change_log import write_log
+from app.services.db_errors import DbProblem, refusals_explained
+from app.services.formatting import change_note, fit, number_text
 from app.services.grid_engine.config import FieldSpec, GridSpec, load_grid_spec
-from app.services.grid_engine.errors import GridConflictError, GridValidationError
 from app.services.grid_engine.logic import (
+    ACTIVE_COLUMN,
+    bind_value,
     cell_text,
     check_cell,
     check_row,
     compute_record_key,
     db_val,
+    is_active,
     values_equal,
 )
+from app.services.grid_engine.ranges import (
+    RangeRule,
+    describe_gaps,
+    find_overlaps,
+    range_of,
+    rule_for,
+)
+from app.services.grid_engine.tree import TreeRule, tree_problems, tree_rule_for
+from app.services.save_errors import (
+    ConflictReason,
+    SaveConflictError,
+    SaveIssue,
+    SaveValidationError,
+)
+
+
+@dataclass(frozen=True)
+class GridSaveOutcome:
+    inserted: int
+    updated: int
+    # Worth a look, but not wrong: sizes that no active row covers.
+    warnings: list[str]
 
 
 def jsonable(value: Any) -> Any:
@@ -67,7 +95,7 @@ def list_grids(db: Session) -> list[dict[str, Any]]:
     rows = (
         db.execute(
             text(
-                "SELECT grid_code, title, subtitle FROM console_grids "
+                "SELECT grid_code, title, subtitle, table_name FROM console_grids "
                 "WHERE is_active = 1 AND grid_code NOT IN :excluded ORDER BY title"
             ),
             {"excluded": _EXCLUDED_GRID_CODES},
@@ -97,63 +125,256 @@ def list_rows(db: Session, grid_code: str) -> tuple[GridSpec, list[dict[str, Any
     return spec, out
 
 
-def save_rows(db: Session, grid_code: str, rows: list[GridSaveRow], *, acting_user: str) -> dict[str, int]:
-    spec = load_grid_spec(db, grid_code)
+@dataclass
+class _Insert:
+    row: int
+    name: str
+    values: dict[str, Any]
+
+
+@dataclass
+class _Update:
+    row: int
+    name: str  # the record key, as loaded
+    values: dict[str, Any]
+    snapshot: dict[str, Any]
+    changed: list[FieldSpec]
+
+    @property
+    def merged(self) -> dict[str, Any]:
+        """The row after the save, as far as the page knows it: the columns
+        that can only be filled in when a row is added, and don't identify
+        it, are missing. See _load_row() for the complete row."""
+        return {**self.snapshot, **self.values}
+
+
+def _plan_save(spec: GridSpec, rows: list[GridSaveRow]) -> tuple[list[_Insert], list[_Update]]:
+    """Work out what actually changed and check it, without touching the
+    database. Raises SaveValidationError with every problem found."""
     update_fields = [f for f in spec.fields if f.editable_on_update]
     insert_fields = [f for f in spec.fields if f.editable_on_insert]
+    range_rule = rule_for(spec)
 
-    errors: list[str] = []
-    seen_keys: set[str] = set()
-    to_insert: list[dict[str, Any]] = []
-    # (values, snapshot, changed_fields)
-    to_update: list[tuple[dict[str, Any], dict[str, Any], list[FieldSpec]]] = []
+    issues: list[SaveIssue] = []
+    inserts: list[_Insert] = []
+    updates: list[_Update] = []
+    new_keys: dict[str, str] = {}
 
     for idx, row in enumerate(rows):
-        who = f"第 {idx + 1} 筆" + ("（新增）" if row.is_new else "")
-
         if row.is_new:
-            non_blank = any(
+            if not any(
                 cell_text(row.values.get(f.column_name)) for f in insert_fields if f.data_type != "A"
-            )
-            if not non_blank:
+            ):
                 continue  # an all-blank "new" row isn't really a new entry (matches VBA)
 
+            name = f"新增的第 {len(inserts) + 1} 筆"
             for f in insert_fields:
-                err = check_cell(f, row.values.get(f.column_name), who)
-                if err:
-                    errors.append(err)
-            errors.extend(check_row(spec, row.values, who))
+                problem = check_cell(f, row.values.get(f.column_name))
+                if problem:
+                    issues.append(SaveIssue(idx, name, (f.column_name,), problem))
+            for columns, problem in check_row(spec, row.values):
+                issues.append(SaveIssue(idx, name, columns, problem))
+            if range_rule is not None and not range_rule.single_sizes:
+                new_range = range_of(range_rule, row.values)
+                if new_range is not None and new_range.low == new_range.high:
+                    low, high = spec.labels[range_rule.low], spec.labels[range_rule.high]
+                    issues.append(
+                        SaveIssue(
+                            idx,
+                            name,
+                            (range_rule.low, range_rule.high),
+                            f"「{low}」必須小於「{high}」，否則沒有任何尺寸符合",
+                        )
+                    )
 
             key = compute_record_key(spec, row.values)
-            if key in seen_keys:
-                errors.append(f"‧{who}：識別資料與既有資料重複（{key}）")
+            if key in new_keys:
+                key_columns = tuple(f.column_name for f in spec.fields if f.is_key)
+                issues.append(SaveIssue(idx, name, key_columns, f"和{new_keys[key]}重複（{key}）"))
             else:
-                seen_keys.add(key)
-            to_insert.append(row.values)
+                new_keys[key] = name
+            inserts.append(_Insert(idx, name, row.values))
             continue
 
         if row.snapshot is None:
-            errors.append(f"‧{who}：缺少原始資料，無法判斷是否有衝突，請重新整理後再試。")
+            issues.append(
+                SaveIssue(idx, f"第 {idx + 1} 筆", (), "缺少原始資料，無法判斷是否有衝突，請重新整理後再試。")
+            )
             continue
 
-        changed_fields = [
+        changed = [
             f
             for f in update_fields
             if not values_equal(f.data_type, row.values.get(f.column_name), row.snapshot.get(f.column_name))
         ]
-        if not changed_fields:
+        if not changed:
             continue
-        for f in changed_fields:
-            err = check_cell(f, row.values.get(f.column_name), who)
-            if err:
-                errors.append(err)
-        errors.extend(check_row(spec, row.values, who))
-        to_update.append((row.values, row.snapshot, changed_fields))
+        update = _Update(idx, compute_record_key(spec, row.snapshot), row.values, row.snapshot, changed)
+        for f in changed:
+            problem = check_cell(f, row.values.get(f.column_name))
+            if problem:
+                issues.append(SaveIssue(idx, update.name, (f.column_name,), problem))
+        # The key columns of an existing row aren't in `values` (the page
+        # only sends what can be edited), so the row rules need the snapshot
+        # merged in, and only the groups that were edited are looked at.
+        groups = {f.order_group for f in changed if f.order_group}
+        for columns, problem in check_row(spec, update.merged, groups=groups):
+            issues.append(SaveIssue(idx, update.name, columns, problem))
+        updates.append(update)
 
-    if errors:
-        raise GridValidationError(errors)
-    if not to_insert and not to_update:
-        return {"inserted": 0, "updated": 0}
+    if issues:
+        raise SaveValidationError(issues)
+    return inserts, updates
+
+
+def _still_as_loaded(f: FieldSpec, loaded: object, param: str, params: dict[str, Any]) -> str:
+    """SQL condition: the column still holds what the page loaded."""
+    column = f"p.`{f.column_name}`"
+    if f.data_type == "T":
+        if cell_text(loaded) == "":
+            # NULL and an empty string look the same on the page.
+            return f"({column} IS NULL OR TRIM({column}) = '')"
+        # Compared exactly as loaded: trimming it first would make a value
+        # stored with a stray space impossible to ever edit.
+        params[param] = str(loaded)
+    else:
+        params[param] = db_val(f.data_type, loaded)
+    return f"{column} <=> :{param}"
+
+
+def _load_row(db: Session, spec: GridSpec, values: Mapping[str, Any]) -> dict[str, Any]:
+    """The row that `values` identifies as it is right now, our own
+    uncommitted changes included. Rules that look at more than the edited
+    cells need this: for an existing row the page sends only what can be
+    edited or identifies it, so e.g. 形狀 and both sizes of R角大小 are
+    simply not in the request."""
+    params: dict[str, Any] = {}
+    where = " AND ".join(
+        _still_as_loaded(f, values.get(f.column_name), f.column_name, params) for f in spec.fields if f.is_key
+    )
+    sql = f"SELECT {_select_columns_sql(spec)} FROM {spec.from_clause} WHERE {where}"
+    row = db.execute(text(sql), params).mappings().first()
+    return dict(values) if row is None else {str(k): v for k, v in row.items()}
+
+
+def _duplicate_error(
+    db: Session, spec: GridSpec, row: int, name: str, values: Mapping[str, Any], problem: DbProblem
+) -> SaveConflictError:
+    columns, message = _duplicate_details(db, spec, values, problem.subject)
+    return SaveConflictError(
+        ConflictReason.duplicate,
+        duplicates=[f"{name}：{message}"],
+        issues=[SaveIssue(row, name, columns, message)],
+    )
+
+
+def _duplicate_details(
+    db: Session, spec: GridSpec, values: Mapping[str, Any], index_name: str | None
+) -> tuple[tuple[str, ...], str]:
+    """Which columns collided, and with which row. The unique key that MySQL
+    complains about is often not the identifying column (包裝方式 has one on
+    the name as well), so "已有相同資料" alone would send people looking at
+    the wrong cell."""
+    columns = [
+        str(c)
+        for c in db.scalars(
+            text(
+                "SELECT COLUMN_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() "
+                "AND TABLE_NAME = :t AND INDEX_NAME = :i ORDER BY SEQ_IN_INDEX"
+            ),
+            {"t": spec.table_name, "i": index_name or ""},
+        )
+    ]
+    fields = [spec.field_named(c) for c in columns]
+    known = [f for f in fields if f is not None]
+    if not known or len(known) != len(columns) or any(c not in values for c in columns):
+        return (), "資料庫中已有相同資料"
+
+    where = " AND ".join(f"p.`{f.column_name}` <=> :{f.column_name}" for f in known)
+    existing = (
+        db.execute(
+            text(f"SELECT {_select_columns_sql(spec)} FROM {spec.from_clause} WHERE {where}"),
+            {f.column_name: bind_value(f, values.get(f.column_name)) for f in known},
+        )
+        .mappings()
+        .first()
+    )
+    names = "、".join(f"「{f.label}」" for f in known)
+    if existing is None:  # the rollback took it away again: it was in this very save
+        return tuple(columns), f"{names} 和這次一起儲存的另一筆相同"
+    row = {str(k): v for k, v in existing.items()}
+    key = compute_record_key(spec, row)
+    same_row = key == compute_record_key(spec, values)
+    message = "資料庫中已有這一筆" if same_row else f"{names} 和現有的「{key}」相同"
+    if not is_active(row):
+        message += "（目前是停用狀態，需要的話可以直接把它改回啟用）"
+    return tuple(columns), message
+
+
+@dataclass(frozen=True)
+class _Written:
+    """A row that this save added, or changed in a way some rule is about."""
+
+    row: int
+    name: str
+    values: dict[str, Any]  # all of it, as it is now
+    is_new: bool
+
+
+def _written_rows(
+    db: Session, spec: GridSpec, columns: Collection[str], inserts: list[_Insert], updates: list[_Update]
+) -> list[_Written]:
+    """The added rows, and those where one of `columns` was changed. Anything
+    else is none of the rules' business: a problem that is already in the
+    data must not get in the way of unrelated edits."""
+    written = []
+    for i in inserts:
+        # As stored, i.e. without the spaces somebody typed around it.
+        key = {f.column_name: bind_value(f, i.values.get(f.column_name)) for f in spec.fields if f.is_key}
+        written.append(_Written(i.row, i.name, _load_row(db, spec, {**i.values, **key}), True))
+    for u in updates:
+        if any(f.column_name in columns for f in u.changed):
+            written.append(_Written(u.row, u.name, _load_row(db, spec, u.merged), False))
+    return written
+
+
+def _check_ranges(db: Session, spec: GridSpec, rule: RangeRule, written: list[_Written]) -> list[SaveIssue]:
+    issues: list[SaveIssue] = []
+    reported: set[frozenset[str]] = set()
+    for w in written:
+        if not is_active(w.values):
+            continue
+        my_key = compute_record_key(spec, w.values)
+        for overlap in find_overlaps(db, spec, rule, w.values):
+            pair = frozenset((my_key, overlap.other_key))
+            if pair in reported:
+                continue
+            reported.add(pair)
+            issues.append(
+                SaveIssue(
+                    w.row,
+                    w.name,
+                    (rule.low, rule.high),
+                    f"尺寸 {overlap.mine} 和啟用中的「{overlap.other_key}」（尺寸 {overlap.other}）重疊，"
+                    "同一個尺寸會對到兩筆預設值",
+                )
+            )
+    return issues
+
+
+def _check_tree(db: Session, spec: GridSpec, rule: TreeRule, written: list[_Written]) -> list[SaveIssue]:
+    return [
+        SaveIssue(w.row, w.name, columns, message)
+        for w in written
+        for columns, message in tree_problems(db, spec, rule, w.values, is_new=w.is_new)
+    ]
+
+
+def save_rows(db: Session, grid_code: str, rows: list[GridSaveRow], *, acting_user: str) -> GridSaveOutcome:
+    spec = load_grid_spec(db, grid_code)
+    inserts, updates = _plan_save(spec, rows)
+    if not inserts and not updates:
+        return GridSaveOutcome(0, 0, [])
 
     # ---- write, all inside one transaction; any conflict/duplicate rolls
     # ---- EVERYTHING in this call back, matching VBA GridEngine.DoSave
@@ -162,79 +383,117 @@ def save_rows(db: Session, grid_code: str, rows: list[GridSaveRow], *, acting_us
     # ---- single bad row there aborts the whole batch) ----
     conflicts: list[str] = []
     duplicates: list[str] = []
-    log_rows: list[tuple[str, str, str, str]] = []  # action, record_key, label, note
+    issues: list[SaveIssue] = []
+    log_rows: list[tuple[str, str, str]] = []  # action, record_key, note
 
     key_fields = [f for f in spec.fields if f.is_key]
+    insert_fields = [f for f in spec.fields if f.editable_on_insert]
+    # change_log keeps the full name; this column is often shorter.
+    updated_by = fit(acting_user, spec.columns["updated_by"].max_length)
 
-    for values, snapshot, changed_fields in to_update:
-        set_clauses = [f"`{f.column_name}` = :set_{f.column_name}" for f in changed_fields]
+    for u in updates:
         params: dict[str, Any] = {
-            f"set_{f.column_name}": db_val(f.data_type, values.get(f.column_name)) for f in changed_fields
+            f"set_{f.column_name}": bind_value(f, u.values.get(f.column_name)) for f in u.changed
         }
-        where_clauses = []
-        for f in key_fields:
-            where_clauses.append(f"`{f.column_name}` <=> :where_{f.column_name}")
-            params[f"where_{f.column_name}"] = db_val(f.data_type, snapshot.get(f.column_name))
-        for f in changed_fields:
-            where_clauses.append(f"`{f.column_name}` <=> :whereold_{f.column_name}")
-            params[f"whereold_{f.column_name}"] = db_val(f.data_type, snapshot.get(f.column_name))
-        params["acting_user"] = acting_user
-
+        params["acting_user"] = updated_by
+        set_clauses = [f"p.`{f.column_name}` = :set_{f.column_name}" for f in u.changed]
+        where_clauses = [
+            _still_as_loaded(f, u.snapshot.get(f.column_name), f"old_{f.column_name}", params)
+            for f in dict.fromkeys([*key_fields, *u.changed])
+        ]
         sql = (
-            f"UPDATE `{spec.table_name}` SET {', '.join(set_clauses)}, "
-            "`updated_by` = :acting_user, `updated_at` = NOW() "
+            f"UPDATE `{spec.table_name}` p SET {', '.join(set_clauses)}, "
+            "p.`updated_by` = :acting_user, p.`updated_at` = NOW() "
             f"WHERE {' AND '.join(where_clauses)}"
         )
-        record_key = compute_record_key(spec, snapshot)
         # UPDATE via text() always returns a CursorResult (.rowcount is valid
         # at runtime); Session.execute()'s declared return type is the more
         # general Result, so tell mypy what we already know is true here.
-        result = cast(CursorResult, db.execute(text(sql), params))
+        with refusals_explained(
+            db,
+            spec.labels,
+            row=u.row,
+            name=u.name,
+            on_duplicate=partial(_duplicate_error, db, spec, u.row, u.name, u.merged),
+        ):
+            result = cast(CursorResult, db.execute(text(sql), params))
         if result.rowcount == 0:
-            conflicts.append(record_key)
+            conflicts.append(u.name)
+            changed_columns = tuple(f.column_name for f in u.changed)
+            issues.append(SaveIssue(u.row, u.name, changed_columns, "已被其他人修改或刪除"))
         elif result.rowcount > 1:
-            duplicates.append(f"{record_key}（{result.rowcount} 筆）")
+            message = f"資料庫裡有 {result.rowcount} 筆同樣的資料，無法判斷要改哪一筆，請聯絡資料庫管理者"
+            duplicates.append(f"{u.name}：{message}")
+            issues.append(SaveIssue(u.row, u.name, tuple(f.column_name for f in key_fields), message))
         else:
-            for f in changed_fields:
-                old_v, new_v = snapshot.get(f.column_name), values.get(f.column_name)
+            for f in u.changed:
+                old, new = u.snapshot.get(f.column_name), u.values.get(f.column_name)
+                action = "修改"
                 if f.data_type == "A":
-                    action = "停用" if cell_text(new_v) == "停用" else "啟用"
-                else:
-                    action = "修改"
-                note = f"{f.label} 原值 {cell_text(old_v)}->{cell_text(new_v)}"
-                log_rows.append((action, record_key, spec.table_name, note))
+                    action = "停用" if cell_text(new) == "停用" else "啟用"
+                elif f.data_type in ("I", "N"):
+                    old, new = number_text(old), number_text(new)
+                log_rows.append((action, u.name, change_note(f.label, old, new)))
 
     if conflicts or duplicates:
         db.rollback()
-        raise GridConflictError(conflicts, duplicates)
+        reason = ConflictReason.stale if conflicts else ConflictReason.duplicate
+        raise SaveConflictError(reason, conflicts=conflicts, duplicates=duplicates, issues=issues)
 
-    for values in to_insert:
-        cols = [f.column_name for f in insert_fields]
-        placeholders = [f":{c}" for c in cols]
-        params = {f.column_name: db_val(f.data_type, values.get(f.column_name)) for f in insert_fields}
-        params["acting_user"] = acting_user
-        sql = (
-            f"INSERT INTO `{spec.table_name}` "
-            f"({', '.join(f'`{c}`' for c in cols)}, `created_at`, `updated_at`, `updated_by`) "
-            f"VALUES ({', '.join(placeholders)}, NOW(), NOW(), :acting_user)"
-        )
-        try:
-            db.execute(text(sql), params)
-        except IntegrityError:
-            db.rollback()
-            key = compute_record_key(spec, values)
-            raise GridConflictError([], [f"{key}（資料庫中已有相同資料）"]) from None
-        log_rows.append(("新增", compute_record_key(spec, values), spec.table_name, f"新增{spec.log_name}"))
+    insert_columns = ", ".join(f"`{f.column_name}`" for f in insert_fields)
+    placeholders = ", ".join(f":{f.column_name}" for f in insert_fields)
+    insert_sql = (
+        f"INSERT INTO `{spec.table_name}` ({insert_columns}, `created_at`, `updated_at`, `updated_by`) "
+        f"VALUES ({placeholders}, NOW(), NOW(), :acting_user)"
+    )
+    for i in inserts:
+        params = {f.column_name: bind_value(f, i.values.get(f.column_name)) for f in insert_fields}
+        params["acting_user"] = updated_by
+        with refusals_explained(
+            db,
+            spec.labels,
+            row=i.row,
+            name=i.name,
+            on_duplicate=partial(_duplicate_error, db, spec, i.row, i.name, i.values),
+        ):
+            db.execute(text(insert_sql), params)
+        log_rows.append(("新增", compute_record_key(spec, i.values), f"新增{spec.log_name}"))
 
-    for action, record_key, table_name, note in log_rows:
+    # ---- rules that need the other rows of the table: checked after the
+    # ---- write (so rows of this same save see each other too), with locking
+    # ---- reads, before anything is committed ----
+    range_rule, tree_rule = rule_for(spec), tree_rule_for(spec)
+    moved: list[_Written] = []
+    broken_rules: list[SaveIssue] = []
+    # Reading, so nothing can be a duplicate any more.
+    with refusals_explained(
+        db, spec.labels, on_duplicate=lambda _: SaveConflictError(ConflictReason.duplicate)
+    ):
+        if range_rule is not None:
+            range_columns = {range_rule.low, range_rule.high, ACTIVE_COLUMN, *range_rule.scope}
+            moved = _written_rows(db, spec, range_columns, inserts, updates)
+            broken_rules += _check_ranges(db, spec, range_rule, moved)
+        if tree_rule is not None:
+            switched = _written_rows(db, spec, {ACTIVE_COLUMN}, inserts, updates)
+            broken_rules += _check_tree(db, spec, tree_rule, switched)
+    if broken_rules:
+        db.rollback()
+        raise SaveValidationError(broken_rules)
+
+    for action, record_key, note in log_rows:
         write_log(
             db,
             action_type=action,
-            table_name=table_name,
+            table_name=spec.table_name,
             record_key=record_key,
             changed_by=acting_user,
             change_note=note,
         )
 
+    warnings: list[str] = []
+    if range_rule is not None:
+        for m in moved:
+            warnings += describe_gaps(db, spec, range_rule, m.values)
+
     db.commit()
-    return {"inserted": len(to_insert), "updated": len(to_update)}
+    return GridSaveOutcome(len(inserts), len(updates), list(dict.fromkeys(warnings)))

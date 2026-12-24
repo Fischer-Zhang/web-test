@@ -1,11 +1,16 @@
 from __future__ import annotations
 
-from sqlalchemy import func, select
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import date, timedelta
+
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.models.legacy import ChangeLog
 from app.schemas.change_log import ChangeLogPage, ChangeLogRow
+from app.services.like import escape_like
 
 
 def write_log(
@@ -36,24 +41,60 @@ def write_log(
     )
 
 
+@dataclass(frozen=True)
+class ChangeLogFilter:
+    """Everything left blank matches everything."""
+
+    tables: Sequence[str] = ()
+    # One record, together with its parts: "RO-01" also finds "RO-01|冷抽最終品"
+    # (one tolerance), and a steel grade's name also finds "S45C|C" (one
+    # element) -- but not "RO-012".
+    record_key: str = ""
+    action: str = ""
+    # Part of the name: the same person is "王小明" here and "王小明 (帳號)"
+    # in what Excel writes.
+    changed_by: str = ""
+    date_from: date | None = None
+    date_to: date | None = None  # that whole day included
+    # Words that all have to appear in the key or in the note.
+    keyword: str = ""
+
+    def conditions(self) -> list[ColumnElement[bool]]:
+        found: list[ColumnElement[bool]] = []
+        if self.tables:
+            found.append(ChangeLog.table_name.in_(self.tables))
+        if self.record_key:
+            parts = f"{escape_like(self.record_key)}|%"
+            found.append((ChangeLog.record_key == self.record_key) | ChangeLog.record_key.like(parts))
+        if self.action:
+            found.append(ChangeLog.action_type == self.action)
+        if self.changed_by:
+            found.append(ChangeLog.changed_by.contains(self.changed_by, autoescape=True))
+        if self.date_from:
+            found.append(ChangeLog.changed_at >= self.date_from)
+        if self.date_to:
+            found.append(ChangeLog.changed_at < self.date_to + timedelta(days=1))
+        for word in self.keyword.split():
+            found.append(
+                ChangeLog.record_key.contains(word, autoescape=True)
+                | ChangeLog.change_note.contains(word, autoescape=True)
+            )
+        return found
+
+
 def list_change_log(
-    db: Session, *, table_name: str | None = None, page: int = 1, page_size: int = 50
+    db: Session, wanted: ChangeLogFilter, *, page: int = 1, page_size: int = 50
 ) -> ChangeLogPage:
-    """Mirrors the Excel 修改紀錄 page: newest first, optionally filtered to
-    one table. VBA's own list caps at 1000 rows with no further paging; this
-    adds real pagination instead since the web page has no reason to copy
-    that particular limitation.
-    """
+    """Newest first, and as far back as there is anything. (Excel's own list
+    only holds the newest 1000 rows, so that is all its filters can find.)"""
     page = max(page, 1)
     page_size = min(max(page_size, 1), 200)
-    offset = (page - 1) * page_size
 
-    stmt = select(ChangeLog)
-    if table_name:
-        stmt = stmt.where(ChangeLog.table_name == table_name)
-
+    stmt = select(ChangeLog).where(*wanted.conditions())
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
-    rows = db.scalars(stmt.order_by(ChangeLog.id.desc()).offset(offset).limit(page_size)).all()
+    rows = db.scalars(
+        stmt.order_by(ChangeLog.id.desc()).offset((page - 1) * page_size).limit(page_size)
+    ).all()
 
     return ChangeLogPage(
         items=[ChangeLogRow.model_validate(row, from_attributes=True) for row in rows],

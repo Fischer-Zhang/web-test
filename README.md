@@ -1,29 +1,76 @@
 # 預設值參數主控台（網頁版）
 
-把既有「預設值參數主控台」Excel/VBA 系統（管理鋼種、公差、退火條件等製程參數）重建成 Vue + FastAPI 網頁系統，資料庫沿用原本的 MySQL `param_store`，與 Excel 並行一段時間後再逐步停用。
+把既有「預設值參數主控台」Excel/VBA 系統（管理鋼種、公差、退火條件等製程參數）重建成 Vue + FastAPI 網頁系統。資料庫沿用原本的 MySQL `param_store`，和 Excel 並行一段時間後再逐步停用 Excel。
 
-- **完整設計方案**：見方案文件（架構、技術選型、三種樂觀並發控制模式、分階段計畫）。
-- **業務規則參考**：[`db/business-rules.md`](db/business-rules.md) — 從 VBA 反推、已對照正式資料庫核對過的欄位規則、驗證規則、`change_log` 格式等，寫程式前先看這份。
-- **資料庫結構參考**：[`db/schema_reference.sql`](db/schema_reference.sql) — 唯讀參考，同時也是本機開發用 MySQL 容器的建表腳本。
+- **業務規則參考**：[`db/business-rules.md`](db/business-rules.md)，欄位規則、驗證規則、並發控制、`change_log` 格式都在這裡，寫程式前先看這份。網頁不以「和 Excel 一樣」為標準，刻意不同的地方列在第 17 節。
+- **資料庫結構參考**：[`db/schema_reference.sql`](db/schema_reference.sql)，唯讀參考，同時也是本機開發用 MySQL 容器的建表腳本。
+- **完整設計方案**：見方案文件（架構、技術選型、分階段計畫）。
 
 ## 目前狀態
 
-**Phase 1（認證）+ Phase 2（唯讀頁面）+ Phase 3（通用表格引擎）+ Phase 4（鋼種清單／編輯）+ Phase 5（公差清單）+ Phase 6（併爐分組、退火規範報表）+ Phase 7（使用者管理頁）已完成並驗證**：
-- repo 骨架、CI、本機 docker-compose MySQL、`db/dev_seed.sql`／`db/console_config_seed.sql`（本機開發用的假資料／真實 console_fields 設定）
-- 後端 FastAPI：認證（登入／refresh／登出，httpOnly cookie、CSRF 標頭檢查、Argon2 密碼雜湊、JWT）；`GET /api/dashboard`、`GET /api/overview`、`GET /api/change-log`；`/api/grids` 系列（通用表格引擎：schema／讀取／批次存檔，含完整驗證規則與樂觀並發控制，見 `db/business-rules.md` 第 10 節）；`/api/steel-grades` 系列（鋼種清單／新增／編輯，含化學成分、退火條件巢狀表單，SQLAlchemy 原生 `version_id_col` 樂觀鎖，見第 12 節）；`/api/tolerances`（公差清單，段級鎖＋全批次 all-or-nothing 的批次存檔，另有同組尺寸段不可重疊的檢查，見第 13 節）；`/api/furnace-groups`、`/api/anneal-report`（併爐分組演算法、標準+客製退火條件並列報表，唯讀，見第 14 節）；`/api/admin/users` 系列（使用者管理，admin 專屬，含防鎖死規則與真正的並發鎖，見第 15 節）；`/api/lookups/{name}`（國籍規格／類別／退火型式／製程狀態等下拉清單，見第 2 節）
-- 前端 Vue 3 + Vite + Element Plus：登入頁、共用版面（`AppLayout.vue`）、主控台、總覽、修改紀錄、通用表格清單頁 + 一個共用的 `DynamicGridView.vue`（同一元件撐起全部 7 個通用表格頁面）、鋼種清單／編輯頁、公差清單頁（批次編輯表格，另有「插入分段點」：輸入一個數值就把包含它的那一段切成兩段，見第 13.1 節）、併爐分組頁、退火規範報表頁（可列印）、使用者管理頁（僅 admin 可見，導覽列也只有 admin 看得到這個連結）
+功能已完成，目前只部署了 demo 環境。正式環境的安裝步驟寫在 [`deploy/nssm-setup.md`](deploy/nssm-setup.md)，還沒有執行。
 
-全部端點都用真實 HTTP 呼叫（含透過 Vite dev proxy 的完整路徑：登入→存檔→驗證錯誤→衝突偵測→重新讀取）驗證過，鋼種編輯頁、公差清單頁、併爐分組頁、退火規範報表頁、使用者管理頁另外用 Playwright 跑過真實瀏覽器操作，不只是看程式邏輯；pytest（74 個）／vitest／ruff／mypy／eslint／vue-tsc／build 全部通過。寫公差清單時發現並修掉一個影響 Phase 4／5 兩邊並發鎖的真實 bug（同一人連續存檔兩次會讓版本鎖悄悄失效，見第 13 節），已補上回歸測試鎖住；Phase 5、6、7 都另外跑過一輪對抗性程式碼審查（`code-review` skill，high），Phase 7 那輪抓到一個真正的 race condition（兩個管理員幾乎同時互相停用對方，會讓系統變成沒有任何管理員能登入），修正後額外寫了真正多執行緒的測試證明鎖確實擋得住。後續是 Phase 8：部署到正式主機，文件已就緒（`deploy/nssm-setup.md`／`deploy/demo-setup.md`），實際執行待你自己在那台主機上操作。
+### 頁面
+
+| 選單 | 頁面 | 用途 |
+|---|---|---|
+| 主控台 | 主控台 | 統計數字、列管預設值的完成度、最近修改 |
+| 查詢 | 預設值查詢 | 輸入形狀、尺寸、鋼種、客戶、退次，列出實際適用的公差、R角、型體和退火條件；沒有設定的也會寫出來 |
+| 查詢 | 總覽 | 一次搜尋公差、鋼種材質、客製退火，點一列就到那筆資料 |
+| 查詢 | 修改紀錄 | Excel 和網頁的修改都在這裡，可依類別、動作、日期、修改者、關鍵字篩選 |
+| 管理項目 | 管理項目 | 每個性質項目的預設值建好了沒，點一下就到對應的頁面 |
+| 管理項目 | 性質項目維護 | 以樹狀維護性質項目，可新增子項目或同層項目 |
+| 材質 | 鋼種清單 | 鋼種的基本資料、化學成分、標準退火條件 |
+| 材質 | 退火客製 | 個別客戶、產品的退火條件 |
+| 材質 | 併爐分組 | 依溫度、時數的容許範圍，把可以同爐的退火條件分在一組 |
+| 材質 | 退火規範 | 標準和客製退火條件並列的報表，可列印（A4 橫向） |
+| 型體與尺寸 | 公差清單 | 各尺寸段在三種製程狀態下的公差；可插入分段點、合併、刪除 |
+| 型體與尺寸 | R角大小、直棒型體、盤線型體 | 依尺寸範圍設定的預設值 |
+| 其他預設值 | 包裝方式、金相局部表面 | 之後在 `console_grids` 新增的表也會自動出現在這裡 |
+| 使用者管理 | 使用者管理 | 建立帳號、設定角色、重設密碼、強制登出；只有管理員看得到 |
+
+角色有三種：「檢視」只能看，「編輯」可以改資料，「管理員」還可以管理帳號。每個人都能從右上角的選單改自己的密碼。
+
+### 編輯頁面的共通行為
+
+- 改過的格子標橘色，新增的列標綠色，被擋下的格子標紅色。儲存按鈕直接寫出這次會存什麼，例如「修改 3 格、新增 1 筆」。
+- 存檔是整批的：只要有一筆不合規則、和別人的修改衝突、或尺寸範圍重疊，整批都不寫入，並指出是哪一格。
+- 有未存的修改時，放棄修改、換頁、關閉分頁前都會先問。編輯中登入過期不會丟資料：開新分頁登入，回來再按一次儲存即可。
+- 點「最後修改時間」可以看那一筆的修改紀錄。
+
+### 後端 API
+
+後端在本機啟動後，完整規格在 http://localhost:8000/docs 。
+
+| 端點 | 用途 | 規則（`business-rules.md`） |
+|---|---|---|
+| `/api/auth/*` | 登入、更新憑證、登出、改密碼 | 第 16 節 |
+| `/api/dashboard`、`/api/overview`、`/api/change-log` | 主控台、總覽、修改紀錄 | 第 4、5 節 |
+| `/api/resolve` | 預設值查詢 | 第 17.3 節 |
+| `/api/prop-catalog` | 管理項目 | 第 17.2 節 |
+| `/api/grids/*` | 7 個通用表格：欄位設定、讀取、批次存檔 | 第 10 節 |
+| `/api/steel-grades/*` | 鋼種清單、新增、修改 | 第 8、12 節 |
+| `/api/tolerances` | 公差讀取、批次存檔 | 第 9、13 節 |
+| `/api/furnace-groups`、`/api/anneal-report` | 併爐分組、退火規範 | 第 7、14 節 |
+| `/api/admin/users/*` | 使用者管理 | 第 15 節 |
+| `/api/lookups/{name}` | 下拉選單 | 第 2 節 |
 
 ## 專案結構
 
 ```
-backend/     FastAPI（見 backend/app/，ORM 混合策略：app_ 表用 SQLAlchemy ORM，
-             既有 Excel 資料表用 LegacyBase，Alembic 永遠不會碰到後者）
-frontend/    Vue 3 + Vite + TypeScript + Element Plus + Pinia
-db/          業務規則文件、資料庫結構參考
-deploy/      Windows 主機佈署用的 Caddyfile、deploy.ps1、一次性安裝步驟
-.github/     CI（lint + typecheck + test，兩邊都有）
+backend/
+  app/api/routes/   每組端點一個檔案，只負責收發；規則都在 services
+  app/services/     業務規則。grid_engine/ 是 7 個通用表格共用的引擎
+  app/models/       app_ 表用 SQLAlchemy ORM；既有 Excel 資料表用 LegacyBase，
+                    Alembic 永遠不會碰到後者
+frontend/src/
+  pages/            每個頁面一個檔案
+  utils/            頁面背後的規則（什麼算修改、要送出什麼），純函式，可單元測試
+  composables/      載入、未存保護、網址篩選等共用行為
+  components/       共用元件
+db/                 業務規則文件、資料庫結構參考、種子資料、要用 root 執行的 SQL
+deploy/             Windows 主機佈署用的 Caddyfile、deploy.ps1、安裝步驟
+.github/            CI（lint + typecheck + test，兩邊都有）
 docker-compose.dev.yml   本機開發用 MySQL 容器，不連正式 param_store
 ```
 
@@ -46,6 +93,8 @@ docker compose -f docker-compose.dev.yml exec -T mysql mysql --default-character
 docker compose -f docker-compose.dev.yml exec -T mysql mysql --default-character-set=utf8mb4 -uroot -pdevroot param_store < db/dev_seed.sql
 ```
 只需要載一次（資料留在容器的資料卷裡），`down -v` 重置後要重載；不小心重複載入會停在 `Duplicate entry`，不會多出資料。PowerShell 不支援 `<`，Windows 上請用 cmd 或 Git Bash 執行。
+
+拉到新版而 `db/` 的結構檔或種子檔有變動時，要用 `down -v` 重置再重載，否則一部分測試會失敗。`down -v` 會刪掉本機資料庫裡的所有資料，包括你自己建的帳號。
 
 ### 2. 後端
 ```bash
@@ -84,15 +133,23 @@ npm test
 npm run build
 ```
 
+`pytest` 會清空本機資料庫的登入帳號（`app_users`），跑完要用 `create_user.py` 重建一個才能登入。
+
 CI（`.github/workflows/ci.yml`）在每次 push / PR 都會自動跑這些（後端的部分含一個 MySQL service container）。
 
 ## 佈署
 
-正式環境是另一台跑 MySQL 的 Windows 主機。第一次佈署前的手動安裝步驟見 [`deploy/nssm-setup.md`](deploy/nssm-setup.md)；裝好之後，之後每次更新只要在那台主機上跑：
+佈署目標是另一台跑 MySQL 的 Windows 主機，正式環境和 demo 可以並存。第一次佈署前的手動安裝步驟：正式環境見 [`deploy/nssm-setup.md`](deploy/nssm-setup.md)，demo 見 [`deploy/demo-setup.md`](deploy/demo-setup.md)。裝好之後，每次更新只要在那台主機上跑：
 ```powershell
 cd C:\apps\web-test
 .\deploy\deploy.ps1
 ```
+`deploy.ps1` 只會部署 `origin/main` 的內容。
+
+更新後不用清瀏覽器快取：瀏覽器每次開啟都會先確認有沒有新版（`deploy/Caddyfile` 的 `always_current`）。更新當下已經開著的分頁，點到別的頁面時會提示重新載入。
+
+另外有一支只需要執行一次的 SQL：[`db/link_corner_radius.sql`](db/link_corner_radius.sql) 把「R角大小」連到管理項目。網站帳號沒有權限改這項設定，要用 root 執行，用法寫在檔頭。
+
 部署時機刻意不自動化（不接 CI/CD webhook）——這是工廠在用的正式參數系統，何時換版要人為決定。
 
 ## 安全性提醒
@@ -100,4 +157,4 @@ cd C:\apps\web-test
 - 後端連線不用 Excel 現在用的 `root`，另外建一個權限收斂過的 `webapp_svc` 帳號（授權清單見 `db/business-rules.md`）。
 - `backend/.env`、正式環境的任何密碼/JWT 密鑰都不進版控。
 - `預設值參數主控台.xlsm`（含真實生產資料）**不要**加進這個 repo。
-- 登入有節流：同一帳號連續輸錯 5 次鎖 15 分鐘（含正確密碼也拒絕）；登出與管理員「強制登出」會讓已發出的 access token 立刻失效。後端在 `COOKIE_SECURE=true` 時若 `JWT_SECRET` 是範本預設值或不到 32 位元組會拒絕啟動；Caddy 會送安全回應標頭（CSP 先 Report-Only，改強制的步驟在 `deploy/Caddyfile` 註解）。取捨、上線順序（要先跑 migration）與主機更新步驟見 `db/business-rules.md` 第 16 節。
+- 登入有節流：同一帳號連續輸錯 5 次鎖 15 分鐘（含正確密碼也拒絕），改密碼時輸錯目前的密碼也算在內；登出與管理員「強制登出」會讓已發出的 access token 立刻失效。後端在 `COOKIE_SECURE=true` 時若 `JWT_SECRET` 是範本預設值或不到 32 位元組會拒絕啟動；Caddy 會送安全回應標頭（CSP 先 Report-Only，改強制的步驟在 `deploy/Caddyfile` 註解）。取捨、上線順序（要先跑 migration）與主機更新步驟見 `db/business-rules.md` 第 16 節。

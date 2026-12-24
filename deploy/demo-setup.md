@@ -28,21 +28,27 @@ npm run build
 
 ## 2. 建立 demo schema + 去識別化資料 + demo 專用 DB 帳號
 
-在主機上，用有權限讀 `param_store` 並建立資料庫/帳號的帳號（例如 root）執行：
+先打開 `db/demo_setup.sql`，把 `CREATE USER ... IDENTIFIED BY '<...>'` 那行的密碼換成你自己訂的一組新密碼（跟正式 `webapp_svc` 的密碼不要一樣）。
 
-```powershell
-mysql -u root -p < db\demo_setup.sql
+然後在主機上開「命令提示字元」（cmd，**不是 PowerShell**：PowerShell 不支援 `<`），用有權限讀 `param_store` 並建立資料庫/帳號的帳號（例如 root）執行：
+
+```bat
+cd /d C:\apps\web-test
+mysql --default-character-set=utf8mb4 -u root -p < db\demo_setup.sql
+mysql --default-character-set=utf8mb4 -u root -p param_store_demo < db\link_corner_radius.sql
 ```
 
-這個腳本會做的事（細節見檔案內註解）：
+`demo_setup.sql` 會做的事（細節見檔案內註解）：
 - 建立全新的 `param_store_demo` schema。
 - 把 17 張正式表的結構+資料複製過去（`test` 表本來就不在範圍內，不會複製）。
 - 對 `param_store_demo`（絕對不會碰 `param_store`）做幾個去識別化處理：客戶/產品名稱一對一換成「示範客戶-01」「示範客戶-02」…；`updated_by`/`created_by` 換成 `demo-user`；`change_log` 的異動人、備註清空，退火客製那張表的歷史 record_key 文字換成通用佔位字串。
 - 建立 `webapp_demo`@`127.0.0.1` 帳號，權限範圍只到 `param_store_demo`，對正式 `param_store` **沒有任何權限**。
 
-執行前先打開 `db/demo_setup.sql`，把 `CREATE USER ... IDENTIFIED BY '<...>'` 那行的密碼换成你自己訂的一組新密碼（跟正式 `webapp_svc` 的密碼不要一樣）。
-
 執行完，腳本最後會印出三個表的列數，跟正式庫核對一下筆數有沒有對上（客戶名稱換了，但筆數應該完全一致）。
+
+`link_corner_radius.sql` 把「R角大小」連到管理項目，沒有執行的話，管理項目頁的兩個 R角項目會一直顯示「未建置」。最後應該列出偶正形類、長方形類各一筆。
+
+> **demo 已經架好、只是更新到有「管理項目」頁的版本**：這一節只需要補跑 `link_corner_radius.sql` 那一行。它可以重複執行，已經連好的不會再多一筆。
 
 ## 3. 後端設定檔（指向 demo schema）
 
@@ -101,6 +107,8 @@ FLUSH PRIVILEGES;
 ```powershell
 .venv\Scripts\python.exe scripts\create_user.py --username demo --password "<自訂密碼>" --display-name "Demo" --role admin
 ```
+
+登入後，請在「使用者管理」替每個人建立自己的帳號，不要共用 `demo`。每個登入的人都能改自己帳號的密碼，共用帳號被改掉，其他人就進不來；有人連續輸錯 5 次密碼，所有人也會一起被鎖 15 分鐘。
 
 ## 4. 把後端包成一個 Windows 服務
 
@@ -163,7 +171,21 @@ demo 網址是 `https://<主機IP>:8444`（這個 IP 必須在上面的站台位
 
 - 想要讓 demo 的程式碼（功能、畫面）跟上最新開發：在「以系統管理員身分執行」的 PowerShell 跑 `deploy\deploy.ps1` 即可。腳本會偵測這台裝了哪些後端服務，有 `webapp-backend-demo` 就自動重啟它並等它回應 `/api/health`；只有 demo、沒有正式環境的主機也能跑（會略過 alembic，那一步是對正式庫用的）。兩個後端共用同一份 repo 程式碼、同一份 `frontend/dist`，差別只在各自的 `.env*`。
 - demo 的 schema（之後如果有新 migration）腳本**不會**幫你跑：照第 3 步的作法，用 `root` 暫時覆蓋 `DB_USER`／`DB_PASSWORD`、設好 `ENV_FILE` 後手動執行一次，再補 `webapp_demo` 對新表的權限。
-- 想要讓 demo 的「資料」重新對齊正式最新資料：重跑一次本文件的步驟 2（`db/demo_setup.sql` 裡的 `CREATE DATABASE IF NOT EXISTS`/`CREATE TABLE`會在表已存在時報錯，所以重跑前先手動 `DROP DATABASE param_store_demo;`，再整個跑一次）。
+- 想要讓 demo 的「資料」重新對齊正式最新資料：要先刪掉整個 `param_store_demo` 再重建（表已經存在的話，`db/demo_setup.sql` 會報錯）。**登入帳號也存在這個資料庫裡，所以要先備份、重建後再放回去。** 用「以系統管理員身分執行」的 cmd 一行一行執行，上一行成功才跑下一行：
+
+  ```bat
+  cd /d C:\apps\web-test
+  nssm stop webapp-backend-demo
+  mysqldump --default-character-set=utf8mb4 -u root -p param_store_demo app_users app_refresh_tokens alembic_version > %TEMP%\demo_accounts.sql
+  mysql -u root -p -e "DROP DATABASE param_store_demo"
+  mysql --default-character-set=utf8mb4 -u root -p < db\demo_setup.sql
+  mysql --default-character-set=utf8mb4 -u root -p param_store_demo < db\link_corner_radius.sql
+  mysql --default-character-set=utf8mb4 -u root -p param_store_demo < %TEMP%\demo_accounts.sql
+  del %TEMP%\demo_accounts.sql
+  nssm start webapp-backend-demo
+  ```
+
+  ⚠️ `DROP DATABASE` 那行執行前，確認寫的是 `param_store_demo`，不是正式的 `param_store`。`webapp_demo` 帳號和它的權限不會被刪掉，所以 `demo_setup.sql` 裡的密碼不用再改，第 3 步也不用重做。在 demo 上改過的資料會全部換掉，修改紀錄也是。
 
 ## 安全提醒
 

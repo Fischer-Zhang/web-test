@@ -45,6 +45,17 @@
 	}
 }
 
+# Without a Cache-Control header browsers decide by themselves how long their
+# copy of a file is good for: the older the file, the longer, up to days. People
+# then keep seeing the old version after a deploy. "no-cache" still lets them
+# keep the copy, but they have to ask first whether it is current -- a short
+# "304 Not Modified" on the LAN. Not "immutable" for /assets/*, although those
+# names change with their content: try_files answers index.html for a file that
+# is gone, and that answer would be kept under the missing file's name.
+(always_current) {
+	header Cache-Control "no-cache"
+}
+
 {$SITE_ADDRESS:localhost} {
 	tls internal
 	import security_headers
@@ -60,6 +71,7 @@
 		# Caddy on Windows too.
 		root * C:/apps/web-test/frontend/dist
 		try_files {path} /index.html
+		import always_current
 		encode gzip
 		file_server
 	}
@@ -100,6 +112,7 @@ localhost:8444, 127.0.0.1:8444, 192.168.0.67:8444 {
 	handle {
 		root * C:/apps/web-test/frontend/dist
 		try_files {path} /index.html
+		import always_current
 		encode gzip
 		file_server
 	}

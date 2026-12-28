@@ -1,29 +1,9 @@
 <script setup lang="ts">
-// Landing page right after login. Every "function" this system offers is
-// listed here as a card; picking one hands off to that function's own
-// routes/layout (e.g. /param-console uses AppLayout.vue and its own nav).
-//
-// Hardcoded for now -- there's exactly one function today. Worth revisiting
-// as a database-driven list (same spirit as console_modules) once a second
-// function actually exists and informs what "driven by config" should mean
-// here; not before.
+// Landing page right after login: one card for every function in src/features.
 import UserMenu from "@/components/UserMenu.vue";
+import { features } from "@/router/features";
 
-interface AppFunction {
-  key: string;
-  title: string;
-  description: string;
-  to: string;
-}
-
-const FUNCTIONS: AppFunction[] = [
-  {
-    key: "param-console",
-    title: "預設值參數主控台",
-    description: "鋼種、公差、退火條件等製程參數管理",
-    to: "/param-console",
-  },
-];
+const shown = features.filter((feature) => !feature.hidden);
 </script>
 
 <template>
@@ -40,9 +20,9 @@ const FUNCTIONS: AppFunction[] = [
       </p>
       <div class="function-grid">
         <router-link
-          v-for="fn in FUNCTIONS"
+          v-for="fn in shown"
           :key="fn.key"
-          :to="fn.to"
+          :to="`/${fn.key}`"
           class="function-card"
         >
           <h2>{{ fn.title }}</h2>
@@ -76,7 +56,7 @@ const FUNCTIONS: AppFunction[] = [
   white-space: nowrap;
 }
 /* Same container as AppLayout's .app-content, so the cards start at the same
-   left edge as the page content inside the console. */
+   left edge as the page content inside a function. */
 .portal-content {
   max-width: 1400px;
   margin: 0 auto;

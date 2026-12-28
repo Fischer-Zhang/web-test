@@ -1,21 +1,15 @@
 <script setup lang="ts">
-import { computed, watch } from "vue";
 import { useRoute } from "vue-router";
 
 import NavMenu from "@/components/NavMenu.vue";
 import UserMenu from "@/components/UserMenu.vue";
-import { useAuthStore } from "@/stores/auth";
-import { useGridsStore } from "@/stores/grids";
-import { isCurrent, navEntries } from "@/utils/navigation";
+import { isCurrent, type NavEntry } from "@/utils/menu";
+
+// The frame around the pages of every function. What is in the menu comes from
+// the function's own layout (e.g. features/param-console/ConsoleLayout.vue).
+defineProps<{ entries: NavEntry[] }>();
 
 const route = useRoute();
-const auth = useAuthStore();
-const tables = useGridsStore();
-
-const entries = computed(() => navEntries(tables.grids, auth.user?.role === "admin"));
-
-// Read once, but asked for on every page: the first try may have failed.
-watch(() => route.path, tables.ensureLoaded, { immediate: true });
 </script>
 
 <template>
@@ -26,7 +20,7 @@ watch(() => route.path, tables.ensureLoaded, { immediate: true });
           to="/"
           class="brand"
         >
-          <h1>預設值參數主控台</h1>
+          <h1>{{ route.meta.title }}</h1>
         </router-link>
         <nav class="app-nav">
           <template

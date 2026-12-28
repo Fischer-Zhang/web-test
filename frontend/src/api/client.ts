@@ -1,4 +1,9 @@
-import axios, { type AxiosError, type InternalAxiosRequestConfig, isAxiosError } from "axios";
+import axios, {
+  type AxiosError,
+  type AxiosRequestConfig,
+  type InternalAxiosRequestConfig,
+  isAxiosError,
+} from "axios";
 
 import type { CurrentUser } from "@/types/api";
 
@@ -80,3 +85,17 @@ apiClient.interceptors.response.use(
     return Promise.reject(error);
   },
 );
+
+/**
+ * The part of the API that belongs to one function of the site:
+ * `functionApi("param-console").get("/grids")` asks for /api/param-console/grids.
+ */
+export function functionApi(key: string) {
+  const at = (url: string): string => `/${key}${url}`;
+  return {
+    get: <T>(url: string, config?: AxiosRequestConfig) => apiClient.get<T>(at(url), config),
+    post: <T>(url: string, data?: unknown) => apiClient.post<T>(at(url), data),
+    put: <T>(url: string, data?: unknown) => apiClient.put<T>(at(url), data),
+    delete: <T>(url: string) => apiClient.delete<T>(at(url)),
+  };
+}

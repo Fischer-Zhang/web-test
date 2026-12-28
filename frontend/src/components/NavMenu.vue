@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, useTemplateRef } from "vue";
 
-import type { NavGroup } from "@/utils/navigation";
+import type { NavGroup } from "@/utils/menu";
 
 // One group of the menu. Real links, so that a page can be opened in a second
 // tab; opens on hovering, on a tap and from the keyboard.

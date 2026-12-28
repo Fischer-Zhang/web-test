@@ -1,7 +1,7 @@
 import { AxiosError, type AxiosResponse, type InternalAxiosRequestConfig } from "axios";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { apiClient, onSessionChange } from "@/api/client";
+import { apiClient, functionApi, onSessionChange } from "@/api/client";
 import { describeError } from "@/utils/apiError";
 
 // The real axios instance and interceptor, with only the network replaced.
@@ -76,4 +76,13 @@ it("other errors go straight to the caller", async () => {
   const err = await apiClient.post("/a").catch((e: unknown) => e);
   expect(describeError(err).title).toBe("不行");
   expect(calls).toEqual(["/a"]);
+});
+
+it("a function asks below its own address, and its session is renewed like any other", async () => {
+  answer = (url, nth) => (url === "/auth/refresh" ? { status: 200, data: USER } : { status: nth === 1 ? 401 : 200 });
+  const api = functionApi("some-function");
+  await api.get("/a", { params: { size: 1 } });
+  expect(calls).toEqual(["/some-function/a", "/auth/refresh", "/some-function/a"]);
+  await Promise.all([api.post("/b", {}), api.put("/c", {}), api.delete("/d")]);
+  expect(calls).toEqual(expect.arrayContaining(["/some-function/b", "/some-function/c", "/some-function/d"]));
 });

@@ -277,61 +277,6 @@ select.plain-input {
   color: var(--el-color-danger);
 }
 
-/* ---------------------------------------------------------------------
-   預設值查詢: one card per kind of default (DefaultLookupView.vue,
-   ResolvedTableCard.vue).
-   --------------------------------------------------------------------- */
-.answer {
-  padding: 16px 20px;
-}
-.answer-header {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  margin-bottom: 12px;
-  color: #8a94a6;
-  font-size: 13px;
-}
-.answer-header h3 {
-  margin: 0;
-  color: #1a2433;
-  font-size: 15px;
-  font-weight: 600;
-}
-.answer-header .link-more {
-  margin-left: auto;
-}
-.answer-none {
-  margin: 0;
-  color: #a15c00;
-  font-size: 13px;
-}
-* + .answer-none:not(td) {
-  margin-top: 8px;
-}
-.answer-header + .answer-none {
-  margin-top: 0;
-}
-.answer-scroll {
-  overflow-x: auto;
-}
-.answer-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
-}
-.answer-table th,
-.answer-table td {
-  padding: 7px 10px;
-  border-bottom: 1px solid #eef0f4;
-  text-align: left;
-}
-.answer-table th {
-  background: #f7f8fb;
-  color: #5a6478;
-  font-weight: 600;
-}
-
 .dialog-help {
   margin: 0 0 16px;
   color: #8a94a6;

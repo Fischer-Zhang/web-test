@@ -5,20 +5,10 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.api.errors import register_error_handlers
 from app.api.routes import admin_users as admin_users_routes
-from app.api.routes import anneal_report as anneal_report_routes
 from app.api.routes import auth as auth_routes
-from app.api.routes import change_log as change_log_routes
-from app.api.routes import dashboard as dashboard_routes
-from app.api.routes import furnace as furnace_routes
-from app.api.routes import grids as grids_routes
 from app.api.routes import health as health_routes
-from app.api.routes import lookups as lookups_routes
-from app.api.routes import overview as overview_routes
-from app.api.routes import prop_catalog as prop_catalog_routes
-from app.api.routes import resolve as resolve_routes
-from app.api.routes import steel_grades as steel_grades_routes
-from app.api.routes import tolerances as tolerances_routes
 from app.core.config import get_settings
+from app.features import features_router
 
 MUTATING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 CSRF_HEADER = "x-requested-with"
@@ -50,18 +40,8 @@ def create_app() -> FastAPI:
     register_error_handlers(app)
     app.include_router(health_routes.router)
     app.include_router(auth_routes.router)
-    app.include_router(dashboard_routes.router)
-    app.include_router(overview_routes.router)
-    app.include_router(change_log_routes.router)
-    app.include_router(grids_routes.router)
-    app.include_router(prop_catalog_routes.router)
-    app.include_router(resolve_routes.router)
-    app.include_router(steel_grades_routes.router)
-    app.include_router(lookups_routes.router)
-    app.include_router(tolerances_routes.router)
-    app.include_router(furnace_routes.router)
-    app.include_router(anneal_report_routes.router)
     app.include_router(admin_users_routes.router)
+    app.include_router(features_router())
     return app
 
 

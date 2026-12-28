@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import app.models  # noqa: E402,F401  (populates Base.metadata as a side effect)
 from app.core.config import get_settings  # noqa: E402
 from app.db.base import Base  # noqa: E402
+from app.features import import_models  # noqa: E402
 
 config = context.config
 if config.config_file_name is not None:
@@ -22,10 +23,11 @@ settings = get_settings()
 config.set_main_option("sqlalchemy.url", settings.database_url)
 
 # IMPORTANT: only app.db.base.Base (the small set of app_-prefixed tables) is
-# ever in scope here. Legacy param_store tables (app/models/legacy.py,
-# LegacyBase) are deliberately a *different* declarative base that this file
-# never imports, so autogenerate can never propose altering or dropping a
-# table the Excel/VBA system owns.
+# ever in scope here. Legacy param_store tables (LegacyBase in
+# app/features/param_console) are deliberately on a *different* declarative
+# base that this file never uses, so autogenerate can never propose altering
+# or dropping a table the Excel/VBA system owns.
+import_models()
 target_metadata = Base.metadata
 
 APP_TABLE_PREFIX = "app_"

@@ -29,7 +29,7 @@ def database_raises():
 @pytest.mark.parametrize("code", [2003, 2006, 2013])
 def test_database_out_of_reach_is_a_503_that_says_so(database_raises, code):
     database_raises(OperationalError("SELECT 1", {}, pymysql.err.OperationalError(code, "no route")))
-    resp = TestClient(app).get("/api/dashboard")
+    resp = TestClient(app).get("/api/auth/me")
     assert resp.status_code == 503
     assert "連不上資料庫" in resp.json()["detail"]
     assert "no route" not in resp.text  # nothing internal in the answer
@@ -51,6 +51,6 @@ def test_losing_a_lock_fight_asks_to_save_again(db_session, code):
 
 def test_any_other_database_error_stays_a_500(database_raises):
     database_raises(ProgrammingError("SELEC", {}, pymysql.err.ProgrammingError(1064, "syntax")))
-    resp = TestClient(app, raise_server_exceptions=False).get("/api/dashboard")
+    resp = TestClient(app, raise_server_exceptions=False).get("/api/auth/me")
     assert resp.status_code == 500
     assert "syntax" not in resp.text

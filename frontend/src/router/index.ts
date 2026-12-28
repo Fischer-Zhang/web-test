@@ -3,6 +3,7 @@ import { createRouter, createWebHistory } from "vue-router";
 import { useAuthStore } from "@/stores/auth";
 
 import { explainFailedPageLoads } from "./failedPageLoads";
+import { featureRoutes } from "./features";
 
 const router = createRouter({
   history: createWebHistory(),
@@ -18,63 +19,11 @@ const router = createRouter({
       name: "portal",
       component: () => import("@/pages/PortalView.vue"),
     },
+    ...featureRoutes,
     {
-      path: "/param-console",
-      component: () => import("@/layouts/AppLayout.vue"),
-      children: [
-        { path: "", name: "dashboard", component: () => import("@/pages/DashboardView.vue") },
-        { path: "lookup", name: "default-lookup", component: () => import("@/pages/DefaultLookupView.vue") },
-        { path: "overview", name: "overview", component: () => import("@/pages/OverviewView.vue") },
-        {
-          path: "steel-grades",
-          name: "steel-grades",
-          component: () => import("@/pages/SteelGradesListView.vue"),
-        },
-        {
-          path: "steel-grades/new",
-          name: "steel-grade-new",
-          component: () => import("@/pages/SteelGradeEditView.vue"),
-        },
-        {
-          path: "steel-grades/:id",
-          name: "steel-grade-edit",
-          component: () => import("@/pages/SteelGradeEditView.vue"),
-        },
-        {
-          path: "tolerances",
-          name: "tolerances",
-          component: () => import("@/pages/ToleranceView.vue"),
-        },
-        {
-          path: "furnace-groups",
-          name: "furnace-groups",
-          component: () => import("@/pages/FurnaceGroupingView.vue"),
-        },
-        {
-          path: "anneal-report",
-          name: "anneal-report",
-          component: () => import("@/pages/AnnealReportView.vue"),
-        },
-        {
-          path: "change-log",
-          name: "change-log",
-          component: () => import("@/pages/ChangeLogView.vue"),
-        },
-        { path: "items", name: "prop-catalog", component: () => import("@/pages/PropCatalogView.vue") },
-        // Used to be a list of the tables that are now in the menu.
-        { path: "grids", redirect: { name: "dashboard" } },
-        {
-          path: "grids/:code",
-          name: "grid-detail",
-          component: () => import("@/pages/DynamicGridView.vue"),
-        },
-        {
-          path: "admin/users",
-          name: "admin-users",
-          component: () => import("@/pages/AdminUsersView.vue"),
-          meta: { requiresAdmin: true },
-        },
-      ],
+      path: "/:address(.*)*",
+      name: "not-found",
+      component: () => import("@/pages/NotFoundView.vue"),
     },
   ],
 });
@@ -95,9 +44,15 @@ router.beforeEach(async (to) => {
     return { name: "portal" };
   }
   if (to.meta.requiresAdmin && auth.user?.role !== "admin") {
-    return { name: "dashboard" };
+    return to.meta.home ?? { name: "portal" };
   }
   return true;
+});
+
+// The browser tab is named after the function that is open.
+const siteTitle = document.title;
+router.afterEach((to) => {
+  document.title = to.meta.title ?? siteTitle;
 });
 
 export default router;

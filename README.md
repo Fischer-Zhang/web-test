@@ -42,32 +42,47 @@
 
 後端在本機啟動後，完整規格在 http://localhost:8000/docs 。
 
+所有功能共用的：
+
 | 端點 | 用途 | 規則（`business-rules.md`） |
 |---|---|---|
 | `/api/auth/*` | 登入、更新憑證、登出、改密碼 | 第 16 節 |
-| `/api/dashboard`、`/api/overview`、`/api/change-log` | 主控台、總覽、修改紀錄 | 第 4、5 節 |
-| `/api/resolve` | 預設值查詢 | 第 17.3 節 |
-| `/api/prop-catalog` | 管理項目 | 第 17.2 節 |
-| `/api/grids/*` | 7 個通用表格：欄位設定、讀取、批次存檔 | 第 10 節 |
-| `/api/steel-grades/*` | 鋼種清單、新增、修改 | 第 8、12 節 |
-| `/api/tolerances` | 公差讀取、批次存檔 | 第 9、13 節 |
-| `/api/furnace-groups`、`/api/anneal-report` | 併爐分組、退火規範 | 第 7、14 節 |
 | `/api/admin/users/*` | 使用者管理 | 第 15 節 |
-| `/api/lookups/{name}` | 下拉選單 | 第 2 節 |
+
+預設值參數主控台的，前面都有 `/api/param-console`：
+
+| 端點 | 用途 | 規則（`business-rules.md`） |
+|---|---|---|
+| `/dashboard`、`/overview`、`/change-log` | 主控台、總覽、修改紀錄 | 第 4、5 節 |
+| `/resolve` | 預設值查詢 | 第 17.3 節 |
+| `/prop-catalog` | 管理項目 | 第 17.2 節 |
+| `/grids/*` | 7 個通用表格：欄位設定、讀取、批次存檔 | 第 10 節 |
+| `/steel-grades/*` | 鋼種清單、新增、修改 | 第 8、12 節 |
+| `/tolerances` | 公差讀取、批次存檔 | 第 9、13 節 |
+| `/furnace-groups`、`/anneal-report` | 併爐分組、退火規範 | 第 7、14 節 |
+| `/lookups/{name}` | 下拉選單 | 第 2 節 |
 
 ## 專案結構
 
+網站分成一個個「功能」，每個功能的程式放在自己的資料夾。目前有一個：預設值參數主控台（`param-console`）。
+
 ```
 backend/
-  app/api/routes/   每組端點一個檔案，只負責收發；規則都在 services
-  app/services/     業務規則。grid_engine/ 是 7 個通用表格共用的引擎
-  app/models/       app_ 表用 SQLAlchemy ORM；既有 Excel 資料表用 LegacyBase，
-                    Alembic 永遠不會碰到後者
+  app/features/          一個資料夾一個功能，主程式自動收集
+    param_console/
+      router.py          這個功能的入口
+      routes/            每組端點一個檔案，只負責收發；規則都在 services
+      services/          業務規則。grid_engine/ 是 7 個通用表格共用的引擎
+      models.py          既有 Excel 資料表，用 LegacyBase，Alembic 永遠不會碰到
+  app/其他資料夾          所有功能共用：登入、帳號、資料庫連線、存檔錯誤的格式
+  tests/param_console/   這個功能的測試；共用部分的測試直接放在 tests/
 frontend/src/
-  pages/            每個頁面一個檔案
-  utils/            頁面背後的規則（什麼算修改、要送出什麼），純函式，可單元測試
-  composables/      載入、未存保護、網址篩選等共用行為
-  components/       共用元件
+  features/              一個資料夾一個功能，主 Router 自動收集
+    param-console/
+      router.ts          這個功能的入口：名稱、頁面和網址
+      pages/             每個頁面一個檔案
+      utils/             頁面背後的規則（什麼算修改、要送出什麼），純函式，可單元測試
+  其他資料夾              所有功能共用：登入、入口頁、使用者管理、外框與選單、未存保護
 db/                 業務規則文件、資料庫結構參考、種子資料、要用 root 執行的 SQL
 deploy/             Windows 主機佈署用的 Caddyfile、deploy.ps1、安裝步驟
 .github/            CI（lint + typecheck + test，兩邊都有）
@@ -136,6 +151,77 @@ npm run build
 `pytest` 會清空本機資料庫的登入帳號（`app_users`），跑完要用 `create_user.py` 重建一個才能登入。
 
 CI（`.github/workflows/ci.yml`）在每次 push / PR 都會自動跑這些（後端的部分含一個 MySQL service container）。
+
+## 新增功能與多人開發
+
+每個功能由一個人負責，共用的部分（`features/` 以外）也固定由一個人負責。
+
+### 新增一個功能
+
+加兩個資料夾就好，不用改現有的檔案。以「品質報表」為例：
+
+1. **前端**：`frontend/src/features/quality-report/router.ts`
+
+   ```ts
+   import { defineFeature } from "@/router/feature";
+
+   export default defineFeature({
+     key: "quality-report", // 和資料夾同名。網址是 /quality-report
+     title: "品質報表",
+     description: "入口頁卡片上的說明",
+     hidden: true, // 還沒做完：不出現在入口頁，直接打網址可以開
+     layout: () => import("./ReportLayout.vue"),
+     pages: [
+       { path: "", name: "quality-report.home", component: () => import("./pages/HomeView.vue") },
+     ],
+   });
+   ```
+
+   `ReportLayout.vue` 是這個功能的外框，把選單交給共用的 `AppLayout`：
+
+   ```vue
+   <script setup lang="ts">
+   import AppLayout from "@/layouts/AppLayout.vue";
+
+   const entries = [{ label: "首頁", to: "/quality-report" }];
+   </script>
+
+   <template>
+     <AppLayout :entries="entries" />
+   </template>
+   ```
+
+2. **後端**：`backend/app/features/quality_report/`，放一個空的 `__init__.py` 和 `router.py`
+
+   ```python
+   from fastapi import APIRouter
+
+   router = APIRouter()
+
+
+   @router.get("/summary")  # 網址是 /api/quality-report/summary
+   def get_summary() -> dict[str, int]:
+       return {"total": 0}
+   ```
+
+   前端用 `functionApi("quality-report").get("/summary")` 呼叫（在 `@/api/client`）。測試放在 `backend/tests/quality_report/`。
+
+### 規則
+
+- **功能之間不能互相引用**，共用的程式也不能引用某個功能。兩個功能都要用的，搬到共用的部分。
+- **頁面名稱以功能代號開頭**，例如 `quality-report.home`。
+- **自己的資料表**用 `app.db.base.Base`，名稱以 `app_quality_report_` 開頭。不是 `app_` 開頭的表，Alembic 一律不處理；Excel 在用的表也不能用 migration 改。
+- **權限**：功能的 API 一律要登入。會改資料的要自己加上 `require_role(...)`（在 `app/api/deps.py`）。角色目前是全站共用的，還不能依功能分開設定。
+- **業務規則**寫在自己資料夾的 `README.md`。`db/business-rules.md` 只寫預設值參數主控台和登入。
+
+前三條違反時，型別檢查或測試會失敗。
+
+### 改動的流程
+
+1. 從最新的 `main` 開分支，一個分支只改一個功能。
+2. 開 PR，CI 全部通過、另一個人看過才合併。要改共用的部分，先和負責的人說。
+3. 兩個分支都加了 migration 時，後合併的那個要把 `down_revision` 改接到對方的版本，否則 `alembic upgrade head` 會因為有兩個 head 而停下來。
+4. `main` 上的東西隨時可能部署，而且所有功能一起更新，所以沒做完的功能要設 `hidden: true`。
 
 ## 佈署
 

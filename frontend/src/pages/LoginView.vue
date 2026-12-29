@@ -2,6 +2,7 @@
 import { computed, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
+import { SITE_NAME } from "@/site";
 import { useAuthStore } from "@/stores/auth";
 import { describeError } from "@/utils/apiError";
 
@@ -51,13 +52,13 @@ async function onSubmit(): Promise<void> {
   <div class="login-page">
     <div class="login-card">
       <div class="login-brand">
-        <span class="login-mark">預</span>
+        <span class="name-mark">{{ SITE_NAME.charAt(0) }}</span>
         <div>
           <h1 class="login-title">
-            預設值參數主控台
+            {{ SITE_NAME }}
           </h1>
           <p class="login-subtitle">
-            鋼種、公差、退火條件等製程參數管理
+            所有功能共用同一組帳號
           </p>
         </div>
       </div>
@@ -143,19 +144,6 @@ async function onSubmit(): Promise<void> {
   align-items: center;
   gap: 14px;
   margin-bottom: 28px;
-}
-.login-mark {
-  width: 42px;
-  height: 42px;
-  flex-shrink: 0;
-  border-radius: 10px;
-  background: var(--el-color-primary);
-  color: #fff;
-  font-size: 18px;
-  font-weight: 700;
-  display: flex;
-  align-items: center;
-  justify-content: center;
 }
 .login-title {
   margin: 0;

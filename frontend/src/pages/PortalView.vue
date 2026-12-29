@@ -1,104 +1,88 @@
 <script setup lang="ts">
-// Landing page right after login: one card for every function in src/features.
-import UserMenu from "@/components/UserMenu.vue";
-import { features } from "@/router/features";
+import { computed } from "vue";
 
-const shown = features.filter((feature) => !feature.hidden);
+import { features } from "@/router/features";
+import { useAuthStore } from "@/stores/auth";
+
+// The home page, right after logging in: one card for every function in
+// src/features, and for administrators what belongs to the site as a whole.
+const auth = useAuthStore();
+
+const functions = features
+  .filter((feature) => !feature.hidden)
+  .map(({ key, title, description }) => ({ title, description, to: `/${key}` }));
+
+const administration = [
+  { title: "使用者管理", description: "建立帳號、設定角色、重設密碼、強制登出", to: "/admin/users" },
+];
+
+const sections = computed(() => [
+  { title: "選擇要使用的功能", cards: functions },
+  ...(auth.user?.role === "admin" ? [{ title: "系統管理", cards: administration }] : []),
+]);
 </script>
 
 <template>
-  <div class="portal-shell">
-    <header class="portal-header">
-      <div class="brand">
-        <h1>製程系統入口</h1>
+  <div>
+    <section
+      v-for="section in sections"
+      :key="section.title"
+      class="section"
+    >
+      <div class="page-header">
+        <h2>{{ section.title }}</h2>
       </div>
-      <UserMenu />
-    </header>
-    <main class="portal-content">
-      <p class="portal-hint">
-        請選擇要使用的功能
-      </p>
-      <div class="function-grid">
+      <div class="cards">
         <router-link
-          v-for="fn in shown"
-          :key="fn.key"
-          :to="`/${fn.key}`"
-          class="function-card"
+          v-for="card in section.cards"
+          :key="card.to"
+          :to="card.to"
+          class="surface-card card"
         >
-          <h2>{{ fn.title }}</h2>
-          <p>{{ fn.description }}</p>
+          <span
+            class="name-mark"
+            aria-hidden="true"
+          >{{ card.title.charAt(0) }}</span>
+          <div>
+            <h3>{{ card.title }}</h3>
+            <p class="page-hint">
+              {{ card.description }}
+            </p>
+          </div>
         </router-link>
       </div>
-    </main>
+    </section>
   </div>
 </template>
 
 <style scoped>
-.portal-shell {
-  min-height: 100vh;
-  background: var(--app-bg);
+.section + .section {
+  margin-top: 40px;
 }
-.portal-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 56px;
-  padding: 0 28px;
-  background: var(--app-header-bg);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
-}
-.brand h1 {
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: 0.3px;
-  color: #fff;
-  margin: 0;
-  white-space: nowrap;
-}
-/* Same container as AppLayout's .app-content, so the cards start at the same
-   left edge as the page content inside a function. */
-.portal-content {
-  max-width: 1400px;
-  margin: 0 auto;
-  padding: 40px 32px;
-}
-.portal-hint {
-  margin: 0 0 24px;
-  font-size: 15px;
-  color: #5a6478;
-}
-.function-grid {
+.cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
   gap: 20px;
 }
-.function-card {
-  display: block;
-  background: #fff;
-  border-radius: var(--app-card-radius);
-  box-shadow: var(--app-card-shadow);
-  padding: 24px;
+.card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
   text-decoration: none;
-  border-left: 3px solid var(--el-color-primary-light-5);
   transition:
     box-shadow 0.15s,
     transform 0.15s;
 }
-.function-card:hover {
+.card:hover {
   box-shadow:
     0 2px 4px rgba(16, 24, 40, 0.06),
     0 12px 24px rgba(16, 24, 40, 0.1);
   transform: translateY(-1px);
 }
-.function-card h2 {
-  margin: 0 0 8px;
+.card h3 {
+  margin: 0 0 4px;
   font-size: 16px;
   font-weight: 600;
   color: #1a2433;
-}
-.function-card p {
-  margin: 0;
-  font-size: 13px;
-  color: #8a94a6;
 }
 </style>

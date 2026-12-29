@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from "vue-router";
 
+import { SITE_NAME } from "@/site";
 import { useAuthStore } from "@/stores/auth";
 
 import { explainFailedPageLoads } from "./failedPageLoads";
@@ -14,10 +15,19 @@ const router = createRouter({
       component: () => import("@/pages/LoginView.vue"),
       meta: { public: true },
     },
+    // The site's own pages. Everything else belongs to one of its functions.
     {
       path: "/",
-      name: "portal",
-      component: () => import("@/pages/PortalView.vue"),
+      component: () => import("@/layouts/AppLayout.vue"),
+      children: [
+        { path: "", name: "portal", component: () => import("@/pages/PortalView.vue") },
+        {
+          path: "admin/users",
+          name: "admin-users",
+          component: () => import("@/pages/AdminUsersView.vue"),
+          meta: { title: "使用者管理", requiresAdmin: true },
+        },
+      ],
     },
     ...featureRoutes,
     {
@@ -49,10 +59,9 @@ router.beforeEach(async (to) => {
   return true;
 });
 
-// The browser tab is named after the function that is open.
-const siteTitle = document.title;
+// The browser tab is named after the function that is open, or else the site.
 router.afterEach((to) => {
-  document.title = to.meta.title ?? siteTitle;
+  document.title = to.meta.title ?? SITE_NAME;
 });
 
 export default router;

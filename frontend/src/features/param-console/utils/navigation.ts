@@ -14,7 +14,7 @@ const PLACED = new Set([...ITEM_GRIDS, ...MATERIAL_GRIDS, ...SHAPE_GRIDS]);
 const page = (label: string, path: string): NavLink => ({ label, to: `${CONSOLE}/${path}` });
 const gridLink = (grid: GridListItem): NavLink => page(grid.title, `grids/${grid.grid_code}`);
 
-export function navEntries(grids: GridListItem[], isAdmin: boolean): NavEntry[] {
+export function navEntries(grids: GridListItem[]): NavEntry[] {
   const named = (codes: string[]): NavLink[] =>
     codes.flatMap((code) => grids.filter((g) => g.grid_code === code).map(gridLink));
 
@@ -38,6 +38,5 @@ export function navEntries(grids: GridListItem[], isAdmin: boolean): NavEntry[] 
     // Including any table that is set up later: it shows up by itself.
     { label: "其他預設值", links: grids.filter((g) => !PLACED.has(g.grid_code)).map(gridLink) },
   ];
-  if (isAdmin) entries.push(page("使用者管理", "admin/users"));
   return entries.filter((e) => !("links" in e) || e.links.length > 0);
 }

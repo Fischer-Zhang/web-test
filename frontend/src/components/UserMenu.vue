@@ -52,6 +52,7 @@ async function onLogout(): Promise<void> {
       <el-tag
         size="small"
         effect="dark"
+        disable-transitions
         :type="roleTagType"
       >
         {{ roleLabel }}

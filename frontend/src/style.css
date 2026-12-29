@@ -92,6 +92,22 @@ body {
   padding: 20px 24px;
 }
 
+/* The first character of a name, as its icon: the site's on the login page, a
+   function's on its card on the portal page. */
+.name-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  background: var(--el-color-primary);
+  color: #fff;
+  font-size: 18px;
+  font-weight: 700;
+}
+
 /* Keep a value (timestamp, code, ...) on one line inside a table cell. */
 .nowrap {
   white-space: nowrap;

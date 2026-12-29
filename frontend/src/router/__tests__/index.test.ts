@@ -16,7 +16,8 @@ vi.mock("vue-router", async (original) => {
   return { ...real, createWebHistory: () => real.createMemoryHistory() };
 });
 const { default: router } = await import("../index");
-for (const { components } of router.getRoutes()) if (components) components.default = { render: () => null };
+const blank = { render: () => null };
+for (const { components } of router.getRoutes()) if (components) components.default = blank;
 
 function logIn(role: UserRole | null): void {
   setActivePinia(createPinia());
@@ -40,9 +41,10 @@ describe.each(features.map((feature) => [feature.key, feature] as const))("/%s",
     expect(document.title).toBe(feature.title);
   });
 
-  it("goes back to that page when somebody may not see the one they ask for", async () => {
-    for (const page of feature.pages.filter((p) => p.meta?.requiresAdmin)) {
-      expect((await open(`/${key}/${page.path}`)).fullPath).toBe(`/${key}`);
+  it("has no redirect that leads nowhere", async () => {
+    logIn("admin");
+    for (const { path, redirect } of feature.pages.filter((p) => p.redirect)) {
+      expect((await open(`/${key}/${path}`)).name).toBe(redirect?.name);
     }
   });
 
@@ -50,6 +52,34 @@ describe.each(features.map((feature) => [feature.key, feature] as const))("/%s",
     logIn(null);
     expect(await open(`/${key}?a=1`)).toMatchObject({ name: "login", query: { redirect: `/${key}?a=1` } });
   });
+});
+
+describe("the site itself", () => {
+  it("starts at the portal page, under its own name", async () => {
+    logIn("viewer");
+    await open(`/${features[0].key}`);
+    expect(await open("/login")).toMatchObject({ name: "portal", fullPath: "/" });
+    expect(document.title).toBe("the site");
+  });
+
+  it("is where accounts are managed, by administrators only", async () => {
+    logIn("editor");
+    expect((await open("/admin/users")).name).toBe("portal");
+    logIn("admin");
+    expect((await open("/admin/users")).name).toBe("admin-users");
+  });
+});
+
+it("goes back to a function's first page when somebody may not see the one they ask for", async () => {
+  const children = [
+    { path: "", component: blank },
+    { path: "settings", component: blank, meta: { requiresAdmin: true } },
+  ];
+  router.addRoute({ path: "/sample", component: blank, meta: { home: "/sample" }, children });
+  logIn("editor");
+  expect((await open("/sample/settings")).fullPath).toBe("/sample");
+  logIn("admin");
+  expect((await open("/sample/settings")).fullPath).toBe("/sample/settings");
 });
 
 it("says so when there is no such page", async () => {

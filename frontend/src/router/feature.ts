@@ -9,13 +9,18 @@ declare module "vue-router" {
     /** Can be opened without logging in. */
     public?: boolean;
     requiresAdmin?: boolean;
-    /** The function a page belongs to: its name, and the address of its first page. */
+    /** For the browser tab: the name of the function a page belongs to, or of
+     * the page itself when it is one of the site's own. */
     title?: string;
+    /** The address of the function's first page. The site's own pages have none. */
     home?: string;
   }
 }
 
 type Load = () => Promise<Component>;
+
+/** What belongs to the site and not to a function (router/index.ts). */
+type SitePage = "portal" | "admin-users";
 
 interface FeaturePage<K extends string> {
   /** Below the function's own address. "" is its first page. */
@@ -23,7 +28,7 @@ interface FeaturePage<K extends string> {
   /** Names are shared by the whole site, so they start with the function's key. */
   name?: `${K}.${string}`;
   component?: Load;
-  redirect?: { name: `${K}.${string}` };
+  redirect?: { name: `${K}.${string}` | SitePage };
   meta?: Pick<RouteMeta, "requiresAdmin">;
 }
 

@@ -52,11 +52,7 @@ export default defineFeature({
       name: "param-console.grid-detail",
       component: () => import("./pages/DynamicGridView.vue"),
     },
-    {
-      path: "admin/users",
-      name: "param-console.admin-users",
-      component: () => import("@/pages/AdminUsersView.vue"),
-      meta: { requiresAdmin: true },
-    },
+    // Accounts are for the whole site; this is where they used to be managed.
+    { path: "admin/users", redirect: { name: "admin-users" } },
   ],
 });

@@ -3,11 +3,13 @@ import { useRoute } from "vue-router";
 
 import NavMenu from "@/components/NavMenu.vue";
 import UserMenu from "@/components/UserMenu.vue";
+import { SITE_NAME } from "@/site";
 import { isCurrent, type NavEntry } from "@/utils/menu";
 
-// The frame around the pages of every function. What is in the menu comes from
-// the function's own layout (e.g. features/param-console/ConsoleLayout.vue).
-defineProps<{ entries: NavEntry[] }>();
+// The frame around every page: the site's own ones, which have no menu, and
+// those of the functions. What is in the menu comes from the function's own
+// layout (e.g. features/param-console/ConsoleLayout.vue).
+defineProps<{ entries?: NavEntry[] }>();
 
 const route = useRoute();
 </script>
@@ -16,13 +18,22 @@ const route = useRoute();
   <div class="app-shell">
     <header class="app-header">
       <div class="app-header-left">
-        <router-link
-          to="/"
-          class="brand"
+        <!-- Where one is, and the way back: the site, then the function. -->
+        <h1 class="brand">
+          <router-link to="/">
+            {{ SITE_NAME }}
+          </router-link>
+          <router-link
+            v-if="route.meta.home"
+            :to="route.meta.home"
+          >
+            {{ route.meta.title }}
+          </router-link>
+        </h1>
+        <nav
+          v-if="entries"
+          class="app-nav"
         >
-          <h1>{{ route.meta.title }}</h1>
-        </router-link>
-        <nav class="app-nav">
           <template
             v-for="entry in entries"
             :key="entry.label"
@@ -85,16 +96,31 @@ const route = useRoute();
   flex: 1 1 auto;
 }
 .brand {
-  text-decoration: none;
+  display: flex;
+  flex-wrap: wrap;
   flex-shrink: 0;
-}
-.brand h1 {
+  margin: 0;
   font-size: 15px;
   font-weight: 600;
   letter-spacing: 0.3px;
+}
+.brand a {
   color: #fff;
-  margin: 0;
+  text-decoration: none;
   white-space: nowrap;
+}
+.brand a:not(:last-child) {
+  color: var(--app-header-text-dim);
+  font-weight: 500;
+}
+.brand a:not(:last-child):hover {
+  color: #fff;
+}
+.brand a + a::before {
+  content: "›";
+  margin: 0 10px;
+  color: var(--app-header-text-dim);
+  font-weight: 400;
 }
 .app-nav {
   display: flex;
@@ -159,7 +185,7 @@ const route = useRoute();
   }
 }
 /* No room for one line: the menu goes below the title. */
-@media (max-width: 960px) {
+@media (max-width: 1024px) {
   .app-header,
   .app-header-left {
     height: auto;
@@ -170,6 +196,9 @@ const route = useRoute();
   .app-header-left {
     flex-wrap: wrap;
     gap: 0 20px;
+  }
+  .brand {
+    flex-shrink: 1;
   }
 }
 </style>

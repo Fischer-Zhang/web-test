@@ -20,8 +20,8 @@ const GRIDS = [
   grid("prop_items", "性質項目維護"),
 ];
 
-const outline = (grids: GridListItem[], isAdmin = false) =>
-  Object.fromEntries(navEntries(grids, isAdmin).map((e) => [e.label, "links" in e ? e.links.map((l) => l.label) : e.to]));
+const outline = (grids: GridListItem[]) =>
+  Object.fromEntries(navEntries(grids).map((e) => [e.label, "links" in e ? e.links.map((l) => l.label) : e.to]));
 
 describe("the menu", () => {
   it("puts every table where it belongs, under the name the database gives it", () => {
@@ -44,13 +44,8 @@ describe("the menu", () => {
     expect(menu).not.toHaveProperty("其他預設值");
   });
 
-  it("offers 使用者管理 to administrators only", () => {
-    expect(outline(GRIDS)).not.toHaveProperty("使用者管理");
-    expect(outline(GRIDS, true)).toHaveProperty("使用者管理");
-  });
-
   it("marks where one is", () => {
-    const at = (path: string) => navEntries(GRIDS, true).filter((e) => isCurrent(e, path)).map((e) => e.label);
+    const at = (path: string) => navEntries(GRIDS).filter((e) => isCurrent(e, path)).map((e) => e.label);
     expect(at("/param-console")).toEqual(["主控台"]);
     expect(at("/param-console/steel-grades/12")).toEqual(["材質"]);
     expect(at("/param-console/grids/corner_radius")).toEqual(["型體與尺寸"]);

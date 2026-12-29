@@ -10,6 +10,7 @@ import { formatDateTime } from "@/utils/format";
 import { api } from "../api";
 import { useAddressFilters } from "../composables/useAddressFilters";
 import type { SteelGradeListItem } from "../types";
+import { HARDNESS_KINDS, hardnessText } from "../utils/hardness";
 
 const router = useRouter();
 const auth = useAuthStore();
@@ -115,7 +116,7 @@ function open(row: unknown): void {
       >
         <el-table-column
           label="鋼種名稱"
-          min-width="150"
+          min-width="125"
         >
           <template #default="{ row }">
             <router-link
@@ -130,12 +131,12 @@ function open(row: unknown): void {
         <el-table-column
           prop="short_name"
           label="簡稱"
-          width="100"
+          width="70"
         />
         <el-table-column
           prop="code"
           label="代碼"
-          width="90"
+          width="60"
         />
         <el-table-column
           prop="standard"
@@ -153,8 +154,18 @@ function open(row: unknown): void {
           min-width="110"
         />
         <el-table-column
+          v-for="(label, kind) in HARDNESS_KINDS"
+          :key="kind"
+          :label="`${label}硬度`"
+          width="105"
+        >
+          <template #default="{ row }">
+            <span class="nowrap">{{ hardnessText(asRow(row).annealing, kind) || "—" }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column
           label="使用狀態"
-          width="90"
+          width="80"
         >
           <template #default="{ row }">
             <el-tag
@@ -169,12 +180,12 @@ function open(row: unknown): void {
         <el-table-column
           prop="updated_by"
           label="最後修改者"
-          width="110"
+          width="95"
           show-overflow-tooltip
         />
         <el-table-column
           label="最後修改時間"
-          width="160"
+          width="150"
         >
           <template #default="{ row }">
             <span class="nowrap">{{ formatDateTime(asRow(row).updated_at) }}</span>

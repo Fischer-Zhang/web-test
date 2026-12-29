@@ -51,6 +51,9 @@ def _standard_rows(db: Session) -> list[StandardAnnealRow]:
                 heat_treat_hardness_max=_number(annealing.heat_treat_hardness_max),
                 heat_treat_hardness_center=_number(annealing.heat_treat_hardness_center),
                 heat_treat_hardness_unit=annealing.heat_treat_hardness_unit,
+                forming_hardness_min=_number(annealing.forming_hardness_min),
+                forming_hardness_max=_number(annealing.forming_hardness_max),
+                forming_hardness_unit=annealing.forming_hardness_unit,
             )
         )
     return rows

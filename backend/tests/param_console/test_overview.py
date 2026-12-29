@@ -122,3 +122,56 @@ def test_what_is_not_in_use_only_shows_when_asked_for(viewer_client, legacy_db):
     assert _found(viewer_client, keyword="PYTEST-OV", include_inactive=True) == both
     assert _found(viewer_client, keyword="PYTEST-OV", category="材質") == ["PYTEST-OV-ON"]
     assert _found(viewer_client, keyword="PYTEST-OV", category="尺寸公差") == []
+
+
+def test_every_grade_has_a_row_for_each_of_its_hardnesses(viewer_client, legacy_db):
+    db, cleanup = legacy_db
+    ids = {}
+    for name, status, low, high, unit in (
+        ("PYTEST-HRD-1", "使用中", 80, 90.5, "HRB"),
+        ("PYTEST-HRD-2", "使用中", None, 22, "HRC"),
+        ("PYTEST-HRD-3", "使用中", 100, None, "HRB"),
+        ("PYTEST-HRD-4", "使用中", None, None, None),
+        ("PYTEST-HRD-5", "停用", 28, 35, "HRC"),
+    ):
+        db.execute(
+            text(
+                "INSERT INTO steel_grades (standard, category, name, status, created_by, updated_by)"
+                " VALUES ('PYTEST', 'PYTEST', :n, :s, 'pytest', 'pytest')"
+            ),
+            {"n": name, "s": status},
+        )
+        ids[name] = db.execute(text("SELECT LAST_INSERT_ID()")).scalar_one()
+        cleanup.append(("DELETE FROM steel_grades WHERE id = :g", {"g": ids[name]}))
+        cleanup.append(("DELETE FROM steel_annealing WHERE grade_id = :g", {"g": ids[name]}))
+        db.execute(
+            text(
+                "INSERT INTO steel_annealing (grade_id, hold_temp, heat_rate, cool_rate, cool_to_temp,"
+                " heat_treat_hardness_min, heat_treat_hardness_max, heat_treat_hardness_unit,"
+                " forming_hardness_min, forming_hardness_max, forming_hardness_unit)"
+                " VALUES (:g, 720, 100, 10, 600, 60, 75, 'HRB', :low, :high, :unit)"
+            ),
+            {"g": ids[name], "low": low, "high": high, "unit": unit},
+        )
+    db.commit()
+
+    def rows(keyword: str, **params) -> list[dict]:
+        resp = viewer_client.get("/api/param-console/overview", params={"keyword": keyword, **params})
+        assert resp.status_code == 200, resp.text
+        return resp.json()["items"]
+
+    forming = rows("PYTEST-HRD 成型加工", include_inactive=True)
+    assert [(r["target"], r["value_text"], r["unit"]) for r in forming] == [
+        ("PYTEST-HRD-1", "80–90.5", "HRB"),
+        ("PYTEST-HRD-2", "≤22", "HRC"),
+        ("PYTEST-HRD-3", "≥100", "HRB"),  # not "≥1"
+        ("PYTEST-HRD-5", "28–35", "HRC"),
+    ]
+    # Where a click on the row leads.
+    assert (forming[0]["source_table"], forming[0]["source_id"]) == ("steel_annealing", ids["PYTEST-HRD-1"])
+    in_use = [r["target"] for r in rows("PYTEST-HRD 成型加工")]
+    assert in_use == ["PYTEST-HRD-1", "PYTEST-HRD-2", "PYTEST-HRD-3"]
+    assert len(rows("PYTEST-HRD 熱處理", include_inactive=True)) == 5
+    # One grade: the conditions first, then what they lead to.
+    one = [r["subcategory"] for r in rows("PYTEST-HRD-1")]
+    assert one == ["退火條件", "熱處理硬度", "成型加工硬度"]

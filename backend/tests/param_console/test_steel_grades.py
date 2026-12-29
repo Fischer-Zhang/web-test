@@ -62,6 +62,22 @@ def test_list_requires_login(client):
     assert resp.status_code == 401
 
 
+def test_the_list_has_both_hardnesses_of_every_grade(viewer_client):
+    resp = viewer_client.get("/api/param-console/steel-grades")
+    assert resp.status_code == 200
+    hardness = {grade["name"]: grade["annealing"] for grade in resp.json()}
+    assert hardness["TEST-1008"] == {
+        "heat_treat_hardness_min": 60.0,
+        "heat_treat_hardness_max": 75.0,
+        "heat_treat_hardness_unit": "HRB",
+        "forming_hardness_min": 80.0,
+        "forming_hardness_max": 90.0,
+        "forming_hardness_unit": "HRB",
+    }
+    # This one has no conditions at all.
+    assert hardness["TEST-SCM415"] is None
+
+
 def test_viewer_cannot_create(viewer_client):
     resp = viewer_client.post(
         "/api/param-console/steel-grades", json=_base_payload(_unique_name()), headers=CSRF_HEADERS

@@ -25,7 +25,7 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import or_, select
-from sqlalchemy.orm import Session, attributes
+from sqlalchemy.orm import Session, attributes, joinedload
 
 from app.features.param_console.models import SteelAnnealing, SteelComposition, SteelGrade
 from app.features.param_console.schemas.steel_grade import (
@@ -217,7 +217,7 @@ def validate_payload(payload: SteelGradeSaveRequest, stored: SteelGrade | None =
 def list_steel_grades(
     db: Session, *, keyword: str | None = None, status: str | None = None
 ) -> list[SteelGrade]:
-    stmt = select(SteelGrade)
+    stmt = select(SteelGrade).options(joinedload(SteelGrade.annealing))
     for word in (keyword or "").split():
         columns = (
             SteelGrade.name,

@@ -156,9 +156,19 @@ export interface CompositionPayload {
   raw_text: string | null;
 }
 
+/** The two ranges of a grade, each in a unit of its own (db/business-rules.md section 6.1). */
+export interface Hardness {
+  heat_treat_hardness_min: number | null;
+  heat_treat_hardness_max: number | null;
+  heat_treat_hardness_unit: string | null;
+  forming_hardness_min: number | null;
+  forming_hardness_max: number | null;
+  forming_hardness_unit: string | null;
+}
+
 // Any of these may still be blank while the form is being filled in; the
 // backend answers which required one is missing.
-export interface AnnealingPayload {
+export interface AnnealingPayload extends Hardness {
   ac1_temp: number | null;
   anneal_type: string | null;
   hold_temp: number | null;
@@ -166,12 +176,6 @@ export interface AnnealingPayload {
   heat_rate: number | null;
   cool_rate: number | null;
   cool_to_temp: number | null;
-  heat_treat_hardness_min: number | null;
-  heat_treat_hardness_max: number | null;
-  heat_treat_hardness_unit: string | null;
-  forming_hardness_min: number | null;
-  forming_hardness_max: number | null;
-  forming_hardness_unit: string | null;
 }
 
 export interface AnnealingDetail extends AnnealingPayload {
@@ -190,6 +194,7 @@ export interface SteelGradeListItem {
   name: string;
   short_name: string | null;
   status: string;
+  annealing: Hardness | null;
   updated_by: string;
   updated_at: string;
 }
@@ -341,7 +346,7 @@ export interface FurnaceGroupResponse {
   groups: FurnaceGroup[];
 }
 
-export interface StandardAnnealRow {
+export interface StandardAnnealRow extends Hardness {
   grade_name: string;
   standard: string;
   category: string;
@@ -355,10 +360,7 @@ export interface StandardAnnealRow {
   cool_rate: number;
   cool_to_temp: number;
   cool_hours: number | null;
-  heat_treat_hardness_min: number | null;
-  heat_treat_hardness_max: number | null;
   heat_treat_hardness_center: number | null;
-  heat_treat_hardness_unit: string | null;
 }
 
 export interface CustomAnnealRow {

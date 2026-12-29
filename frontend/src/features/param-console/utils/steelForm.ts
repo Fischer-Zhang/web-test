@@ -91,8 +91,8 @@ export function formOf(detail: SteelGradeDetail): GradeForm {
 }
 
 /** Same as the backend's range_text(). */
-export function rangeText(low: number | null, high: number | null): string {
-  if (low !== null && high !== null) return low === high ? `${low}` : `${low}-${high}`;
+export function rangeText(low: number | null, high: number | null, between = "-"): string {
+  if (low !== null && high !== null) return low === high ? `${low}` : `${low}${between}${high}`;
   if (high !== null) return `≤${high}`;
   if (low !== null) return `≥${low}`;
   return "";

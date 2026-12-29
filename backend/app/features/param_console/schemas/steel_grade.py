@@ -40,9 +40,20 @@ class AnnealingPayload(BaseModel):
     forming_hardness_unit: str | None = None
 
 
-class AnnealingDetail(BaseModel):
+class Hardness(BaseModel):
+    """The two ranges of a grade, each in a unit of its own (db/business-rules.md §6.1)."""
+
     model_config = ConfigDict(from_attributes=True)
 
+    heat_treat_hardness_min: float | None
+    heat_treat_hardness_max: float | None
+    heat_treat_hardness_unit: str | None
+    forming_hardness_min: float | None
+    forming_hardness_max: float | None
+    forming_hardness_unit: str | None
+
+
+class AnnealingDetail(Hardness):
     ac1_temp: int | None
     anneal_type: str | None
     hold_temp: int
@@ -50,12 +61,6 @@ class AnnealingDetail(BaseModel):
     heat_rate: int
     cool_rate: int
     cool_to_temp: int
-    heat_treat_hardness_min: float | None
-    heat_treat_hardness_max: float | None
-    heat_treat_hardness_unit: str | None
-    forming_hardness_min: float | None
-    forming_hardness_max: float | None
-    forming_hardness_unit: str | None
     # STORED GENERATED in the database (db/business-rules.md §6) -- read-only,
     # never part of a save request.
     heat_hours: float | None
@@ -74,6 +79,8 @@ class SteelGradeListItem(BaseModel):
     name: str
     short_name: str | None
     status: str
+    # What the list shows of it: to compare all grades without opening each one.
+    annealing: Hardness | None
     updated_by: str
     updated_at: datetime
 

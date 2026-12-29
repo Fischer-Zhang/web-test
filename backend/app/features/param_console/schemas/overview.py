@@ -6,9 +6,9 @@ from pydantic import BaseModel
 
 
 class OverviewRow(BaseModel):
-    """One row of v_param_overview (see db/business-rules.md section 5 for
-    exactly which 3 categories this view covers -- it's narrower than it
-    looks from the Excel 總覽 page alone)."""
+    """One row of 總覽: v_param_overview and what services/overview.py adds to
+    it (see db/business-rules.md section 5 for exactly which 3 categories that
+    covers -- it's narrower than it looks from the Excel 總覽 page alone)."""
 
     item_key: str | None
     status: str

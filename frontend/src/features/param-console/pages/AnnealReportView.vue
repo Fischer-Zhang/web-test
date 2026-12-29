@@ -7,6 +7,7 @@ import { formatDateTime } from "@/utils/format";
 
 import { api } from "../api";
 import type { AnnealReportResponse, CustomAnnealRow } from "../types";
+import { HARDNESS_KINDS, type HardnessKind, hardnessRange } from "../utils/hardness";
 
 // Part of the report, not of the database: the wording is that of the Excel
 // report, unit of the nitrogen included (db/business-rules.md section 6).
@@ -24,6 +25,9 @@ const COMPANY_RULES = [
 ];
 
 const report = ref<AnnealReportResponse | null>(null);
+// The table shows one of the two, on paper as well.
+const kind = ref<HardnessKind>("heat_treat");
+const kinds = Object.entries(HARDNESS_KINDS).map(([value, label]) => ({ value, label }));
 // On paper nobody can tell any more how old the values are.
 const readAt = ref("");
 
@@ -87,8 +91,20 @@ function onPrint(): void {
         </dl>
       </div>
 
-      <div class="surface-card section">
-        <h3>二、標準退火條件（使用中鋼種）</h3>
+      <div
+        class="surface-card section standard"
+        :class="{ 'is-forming': kind === 'forming' }"
+      >
+        <div class="section-head">
+          <h3>二、標準退火條件（使用中鋼種）</h3>
+          <el-segmented
+            v-if="report.standard.length > 0"
+            v-model="kind"
+            class="kinds"
+            :options="kinds"
+            aria-label="顯示哪一種硬度"
+          />
+        </div>
         <p v-if="report.standard.length === 0">
           沒有使用中鋼種的標準退火條件。
         </p>
@@ -124,22 +140,29 @@ function onPrint(): void {
               <th colspan="3">
                 爐冷
               </th>
-              <th colspan="4">
-                目標硬度
+              <th
+                colspan="2"
+                class="of-kind"
+              >
+                {{ HARDNESS_KINDS[kind] }}硬度
               </th>
             </tr>
             <tr>
-              <th>溫度 ℃</th>
-              <th>時數 h</th>
-              <th>速率 ℃/h</th>
-              <th>時數 h</th>
-              <th>速率 ℃/h</th>
-              <th>降至 ℃</th>
-              <th>時數 h</th>
-              <th>下限</th>
-              <th>上限</th>
-              <th>中心值</th>
-              <th>單位</th>
+              <th>溫度<br>℃</th>
+              <th>時數<br>h</th>
+              <th>速率<br>℃/h</th>
+              <th>時數<br>h</th>
+              <th>速率<br>℃/h</th>
+              <th>降至<br>℃</th>
+              <th>時數<br>h</th>
+              <th class="of-kind range">
+                範圍<template v-if="kind === 'heat_treat'">
+                  <br><span class="center">(中心值)</span>
+                </template>
+              </th>
+              <th class="of-kind unit">
+                單位
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -162,10 +185,16 @@ function onPrint(): void {
               <td>{{ row.cool_rate }}</td>
               <td>{{ row.cool_to_temp }}</td>
               <td>{{ shown(row.cool_hours) }}</td>
-              <td>{{ shown(row.heat_treat_hardness_min) }}</td>
-              <td>{{ shown(row.heat_treat_hardness_max) }}</td>
-              <td>{{ shown(row.heat_treat_hardness_center) }}</td>
-              <td>{{ shown(row.heat_treat_hardness_unit) }}</td>
+              <td class="of-kind range">
+                {{ shown(hardnessRange(row, kind)) }}
+                <span
+                  v-if="kind === 'heat_treat' && row.heat_treat_hardness_center !== null"
+                  class="center"
+                >({{ row.heat_treat_hardness_center }})</span>
+              </td>
+              <td class="of-kind">
+                {{ shown(row[`${kind}_hardness_unit`]) }}
+              </td>
             </tr>
           </tbody>
         </table>
@@ -249,6 +278,36 @@ h3 {
   font-weight: 600;
   color: #1a2433;
 }
+.section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 12px;
+}
+.section-head h3 {
+  margin: 0;
+}
+/* Which hardness the table shows: its columns have the colour of the button,
+   down to the last row, where button and head are out of sight. */
+.standard {
+  --kind-color: #b4530a;
+  --kind-head: #fdebd8;
+  --kind-cell: #fffaf5;
+}
+.standard.is-forming {
+  --kind-color: var(--el-color-primary);
+  --kind-head: #d9e5f8;
+  --kind-cell: #f6f9fe;
+}
+.kinds {
+  --el-segmented-bg-color: #eef2f8;
+  --el-segmented-item-selected-bg-color: var(--kind-color);
+}
+.kinds :deep(.el-segmented__item) {
+  padding: 0 16px;
+}
 .rules {
   display: grid;
   grid-template-columns: max-content 1fr;
@@ -270,8 +329,8 @@ table {
 }
 th,
 td {
-  /* Narrow at the sides so that the 17 columns fit: otherwise 碳 % wraps, most
-     rows get two lines, and the print goes from 5 pages to 7. */
+  /* Narrow at the sides: otherwise 碳 % wraps on a laptop's screen, and nearly
+     every row takes two lines. */
   padding: 5px 4px;
   border: 1px solid #c3ccd3;
   text-align: center;
@@ -280,11 +339,31 @@ th {
   background: #eef2f8;
   color: #33415c;
   font-weight: 600;
+  line-height: 1.3;
 }
 .name {
   font-weight: 600;
 }
-tbody tr:hover {
+td.of-kind {
+  background: var(--kind-cell);
+  white-space: nowrap;
+}
+th.of-kind {
+  background: var(--kind-head);
+  color: var(--kind-color);
+}
+/* The same for both kinds, so that nothing moves when switching. */
+.range {
+  width: 8em;
+}
+.unit {
+  width: 3.5em;
+}
+.center {
+  color: #5a6478;
+  font-weight: 400;
+}
+tbody tr:hover td {
   background: #f5f8fe;
 }
 
@@ -298,10 +377,16 @@ tbody tr:hover {
     border-radius: 0;
     overflow: visible;
   }
-  h3 {
+  .kinds {
+    display: none;
+  }
+  h3,
+  .section-head {
     margin-bottom: 2mm;
-    font-size: 11pt;
     break-after: avoid;
+  }
+  h3 {
+    font-size: 11pt;
   }
   .rules {
     font-size: 9pt;

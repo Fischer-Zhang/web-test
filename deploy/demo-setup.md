@@ -111,7 +111,7 @@ FLUSH PRIVILEGES;
 .venv\Scripts\python.exe scripts\create_user.py --username demo --password "<自訂密碼>" --display-name "Demo" --role admin
 ```
 
-登入後，請在「使用者管理」替每個人建立自己的帳號，不要共用 `demo`。每個登入的人都能改自己帳號的密碼，共用帳號被改掉，其他人就進不來；有人連續輸錯 5 次密碼，所有人也會一起被鎖 15 分鐘。
+登入後，請從入口頁進「使用者管理」，替每個人建立自己的帳號，不要共用 `demo`。每個登入的人都能改自己帳號的密碼，共用帳號被改掉，其他人就進不來；有人連續輸錯 5 次密碼，所有人也會一起被鎖 15 分鐘。
 
 ## 4. 把後端包成一個 Windows 服務
 

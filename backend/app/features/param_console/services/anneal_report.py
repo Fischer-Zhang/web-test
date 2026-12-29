@@ -6,12 +6,18 @@ says "標準+客製條件並列"). Read-only, no write path at all.
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 from sqlalchemy import and_, select, text
 from sqlalchemy.orm import Session
 
 from app.features.param_console.models import SteelAnnealing, SteelComposition, SteelGrade
 from app.features.param_console.schemas.anneal_report import CustomAnnealRow, StandardAnnealRow
 from app.features.param_console.services.steel_grades import composition_text
+
+
+def _number(value: Decimal | None) -> float | None:
+    return None if value is None else float(value)
 
 
 def _standard_rows(db: Session) -> list[StandardAnnealRow]:
@@ -35,15 +41,16 @@ def _standard_rows(db: Session) -> list[StandardAnnealRow]:
                 carbon=composition_text(carbon) if carbon is not None else None,
                 anneal_type=annealing.anneal_type,
                 hold_temp=annealing.hold_temp,
-                hold_hours=float(annealing.hold_hours) if annealing.hold_hours is not None else None,
+                hold_hours=_number(annealing.hold_hours),
                 heat_rate=annealing.heat_rate,
-                heat_hours=float(annealing.heat_hours) if annealing.heat_hours is not None else None,
+                heat_hours=_number(annealing.heat_hours),
                 cool_rate=annealing.cool_rate,
                 cool_to_temp=annealing.cool_to_temp,
-                cool_hours=float(annealing.cool_hours) if annealing.cool_hours is not None else None,
-                hrb_min=float(annealing.hrb_min) if annealing.hrb_min is not None else None,
-                hrb_max=float(annealing.hrb_max) if annealing.hrb_max is not None else None,
-                hrb_center=float(annealing.hrb_center) if annealing.hrb_center is not None else None,
+                cool_hours=_number(annealing.cool_hours),
+                heat_treat_hardness_min=_number(annealing.heat_treat_hardness_min),
+                heat_treat_hardness_max=_number(annealing.heat_treat_hardness_max),
+                heat_treat_hardness_center=_number(annealing.heat_treat_hardness_center),
+                heat_treat_hardness_unit=annealing.heat_treat_hardness_unit,
             )
         )
     return rows

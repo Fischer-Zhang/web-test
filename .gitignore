@@ -9,6 +9,8 @@ frontend/.env.local
 # --- source material that must never leave this machine ---
 *.xlsm
 *.xlsm:Zone.Identifier
+*.xlsx
+*.xlsx:Zone.Identifier
 
 # --- Python ---
 backend/.venv/

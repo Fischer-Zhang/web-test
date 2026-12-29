@@ -246,7 +246,9 @@ cd C:\apps\web-test
 
 更新後不用清瀏覽器快取：瀏覽器每次開啟都會先確認有沒有新版（`deploy/Caddyfile` 的 `always_current`）。更新當下已經開著的分頁，點到別的頁面時會提示重新載入。
 
-另外有一支只需要執行一次的 SQL：[`db/link_corner_radius.sql`](db/link_corner_radius.sql) 把「R角大小」連到管理項目。網站帳號沒有權限改這項設定，要用 root 執行，用法寫在檔頭。
+另外有兩支只需要執行一次的 SQL。網站帳號沒有權限做這些事，要用 root 執行，用法寫在檔頭：
+- [`db/link_corner_radius.sql`](db/link_corner_radius.sql)：把「R角大小」連到管理項目。
+- [`db/split_steel_hardness.sql`](db/split_steel_hardness.sql)：把鋼種的硬度分成熱處理和成型加工，並加上單位。
 
 部署時機刻意不自動化（不接 CI/CD webhook）——這是工廠在用的正式參數系統，何時換版要人為決定。
 

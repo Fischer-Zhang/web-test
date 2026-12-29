@@ -43,6 +43,7 @@
 - **靜態清單**（不查資料庫，維護在應用程式常數裡）：
   - 使用狀態（`statuses`）：`使用中`, `停用`
   - 製程狀態（`process-states`）：`冷抽中間品`, `輕冷抽中間品`, `冷抽最終品`
+  - 硬度單位（`hardness-units`）：`HRB`, `HRC`
   - 元素（`elements`，鋼種成分表的元素下拉，依原「清單」工作表 E 欄順序）：
     `C, Si, Mn, P, S, Cr, Mo, Ni, V, B, Pb, Cu, W, Nb, Ti, Al, Co, N`
 
@@ -107,7 +108,7 @@
 
 1. **尺寸公差**：`tolerance_segments` + `tolerance_values`
 2. **材質 › 化學成分**：`steel_grades` + `steel_compositions`（group by grade，一列顯示整組成分）
-3. **材質 › 退火條件** 與 **材質 › 退火後硬度**：`steel_grades` + `steel_annealing`（兩個分支，後者只在 `hrb_min`/`hrb_max` 任一不是 NULL 時出現）
+3. **材質 › 退火條件** 與 **材質 › 退火後硬度**：`steel_grades` + `steel_annealing`（兩個分支，後者是熱處理的硬度，只在上下限任一不是 NULL 時出現；成型加工的硬度不在總覽裡）
 4. **退火預設 › 客製退火條件**：`anneal_preset_custom`
 
 **不包含**型體（直棒/盤線）、包裝方式、R角大小、性質項目——這些不會出現在總覽搜尋結果裡，要在各自的頁面看，或用「預設值查詢」依尺寸查（第 17.3 節）。網頁版「總覽」頁先維持這個範圍，不要自行擴充（除非之後有人明確決定要擴充這個 view）。
@@ -116,7 +117,7 @@
 
 ## 6. 鋼種標準退火條件的衍生欄位
 
-`steel_annealing.heat_hours` / `cool_hours` / `hrb_center` 是 MySQL 的 `STORED GENERATED` 欄位（資料庫自動算，應用程式的 INSERT/UPDATE 絕對不能寫這三欄，寫了會報錯）。公司規範（原「退火規範」分頁，`二、公司退火規範`）：
+`steel_annealing.heat_hours` / `cool_hours` / `heat_treat_hardness_center` 是 MySQL 的 `STORED GENERATED` 欄位（資料庫自動算，應用程式的 INSERT/UPDATE 絕對不能寫這三欄，寫了會報錯）。公司規範（原「退火規範」分頁，`二、公司退火規範`）：
 
 - 升溫曲線：全部升溫至 550℃ 恆溫 1 小時，再升溫至保溫溫度
 - 氮氣規範：550°C 開始用 25~30 MM³/Hr，填滿整爐後改用 5~7 MM³/Hr，持續到關爐
@@ -125,7 +126,20 @@
 
 這四條也印在「退火規範」頁上（`AnnealReportView.vue` 的 `COMPANY_RULES`），修改時兩邊要一起改。**待確認**：氮氣用量的單位「MM³/Hr」照 Excel 原文，看起來像是「M³/Hr」的筆誤。
 
-`db/schema_reference.sql` 裡這三個生成欄位的運算式是**本機開發用的最佳猜測**（依上面的升溫曲線反推：`heat_hours ≈ (hold_temp-550)/heat_rate`、`cool_hours ≈ (hold_temp-cool_to_temp)/cool_rate`、`hrb_center ≈ ROUND((hrb_min+hrb_max)/2)`），不是從正式資料庫核對過的真正運算式——`information_schema.COLUMNS` 不會回傳 `GENERATION_EXPRESSION`。要改動任何依賴這三欄精確數值的邏輯前，先對正式資料庫跑 `SHOW CREATE TABLE steel_annealing` 確認真正公式。
+`db/schema_reference.sql` 裡 `heat_hours`、`cool_hours` 的運算式是**本機開發用的最佳猜測**（依上面的升溫曲線反推：`heat_hours ≈ (hold_temp-550)/heat_rate`、`cool_hours ≈ (hold_temp-cool_to_temp)/cool_rate`），不是從正式資料庫核對過的真正運算式——`information_schema.COLUMNS` 不會回傳 `GENERATION_EXPRESSION`。要改動任何依賴這兩欄精確數值的邏輯前，先對正式資料庫跑 `SHOW CREATE TABLE steel_annealing` 確認真正公式。
+
+### 6.1 硬度：熱處理和成型加工
+
+每個鋼種有兩組硬度，各有自己的單位：
+
+| | 下限 | 上限 | 單位 | 中心值 |
+|---|---|---|---|---|
+| 熱處理（退火後的目標） | `heat_treat_hardness_min` | `heat_treat_hardness_max` | `heat_treat_hardness_unit` | `heat_treat_hardness_center`（資料庫自動算） |
+| 成型加工 | `forming_hardness_min` | `forming_hardness_max` | `forming_hardness_unit` | 沒有 |
+
+- 單位是 `HRB` 或 `HRC`，**每個鋼種不一定相同**，同一個鋼種的兩組也可能不同。顯示或比較硬度時一定要連單位一起看：20 在 HRB 是很軟，在 HRC 就硬多了。
+- 熱處理這組原本叫 `hrb_min`、`hrb_max`、`hrb_center`，固定是 HRB；2026-12-29 的版本改成現在的名稱，並加上單位和成型加工（`db/split_steel_hardness.sql`，更新步驟見第 17.5 節）。
+- 退火客製（`anneal_preset_custom`）的 `hardness_min` 等三欄沒有單位欄，仍然固定是 HRB。
 
 ## 7. 併爐分組演算法（`HeatTreat.Furnace_Build`，實作見第 14 節）
 
@@ -141,7 +155,7 @@
 實作在 `services/steel_grades.py` 的 `validate_payload()`。
 
 - 必填：鋼種名稱、國籍規格、類別。所有文字欄都照資料庫欄位的長度檢查。
-- HRB 下限不可大於 HRB 上限；爐冷至溫度必須低於保溫溫度。
+- 熱處理、成型加工的硬度下限都不可大於上限；填了硬度就一定要選單位。爐冷至溫度必須低於保溫溫度。
 - 標準退火條件的數值範圍如下。VBA 只檢查速率大於 0，其餘交給資料庫；這些範圍是為了抓出打錯小數點或填錯格，不代表合理的配方。
 
   | 欄位 | 範圍 | 小數 | 必填 |
@@ -150,7 +164,7 @@
   | 升溫速率、爐冷速率 | 1–2000 | 整數 | 是 |
   | AC1 溫度 | 0–2000 | 整數 | 否 |
   | 保溫時數 | 0–200 | 1 位 | 否 |
-  | HRB 下限、HRB 上限 | 0–130 | 1 位 | 否 |
+  | 熱處理、成型加工的硬度下限和上限 | HRB 0–130、HRC 0–80 | 1 位 | 否 |
 
 - 化學成分：至少要填一個元素；同一元素不可重複；含量介於 0–100、最多 4 位小數，下限不可大於上限，上下限至少填一個；元素必須在清單裡（第 2 節）。例外：這個鋼種原本就有的元素不受清單限制，原本只有文字、沒有數值的也可以維持原樣，因為匯入的資料可能有這兩種情況。
 - 沒改過的元素保留原始文字寫法（例如 `≤0.030`），改過的才用「下限-上限」或「≤上限」「≥下限」格式重新產生。
@@ -263,7 +277,7 @@ FLUSH PRIVILEGES;
 專屬表單（非通用表格引擎），涵蓋 `steel_grades` + 巢狀的 `steel_compositions`／`steel_annealing`，第 8 節的跨欄驗證規則已實作在 `validate_payload()`。
 
 - **並發鎖用 SQLAlchemy 原生的 `version_id_col`**，不是像通用表格那樣手刻 `UPDATE...WHERE version=?` 的 SQL 字串——`SteelGrade.__mapper_args__ = {"version_id_col": version}`，ORM 自己會在每次 UPDATE 加上版本比對、版本不符時丟 `StaleDataError`，由 `refusals_explained()` 轉成跟其他模式一致的 409（第 3.1 節）。這個鎖刻意設計成**涵蓋整個巢狀聚合**（化學成分、退火條件的異動也算），不只是 `steel_grades` 自己的欄位——只要聚合裡任何一處真的變了，就會去動 `grade.updated_by`，逼 SQLAlchemy 把這次存檔當成「這個物件髒了」，連帶觸發版本遞增；如果全部都沒變，直接把存檔當成 no-op（不寫 log、不動版本），呼應通用表格「沒有變更的列不用送」的精神。**這裡有一個已踩過的陷阱，見第 13 節**：單純 `grade.updated_by = acting_user` 不夠可靠，同一個人連續存檔兩次時會被 SQLAlchemy 的 history 追蹤判斷成「沒有真的變」而整列跳過，連帶版本也不會跳——程式碼裡已經加上 `attributes.flag_modified(grade, "updated_by")` 修正。
-- **`heat_hours`/`cool_hours`/`hrb_center` 用 SQLAlchemy 的 `Computed()` 映射**，不是普通欄位——這樣 ORM 組 INSERT/UPDATE 時會自動排除這三欄（已實測確認編譯出的 SQL 完全不含它們），不用像通用表格那樣手動維護排除清單。`Computed()` 建構子裡的運算式字串只有 cosmetic 作用（這個表不受 Alembic/`create_all` 管理，從來不會真的拿去產生 DDL），但仍然填了跟 `db/schema_reference.sql` 一致的最佳猜測公式，供人閱讀對照。
+- **`heat_hours`/`cool_hours`/`heat_treat_hardness_center` 用 SQLAlchemy 的 `Computed()` 映射**，不是普通欄位——這樣 ORM 組 INSERT/UPDATE 時會自動排除這三欄（已實測確認編譯出的 SQL 完全不含它們），不用像通用表格那樣手動維護排除清單。`Computed()` 建構子裡的運算式字串只有 cosmetic 作用（這個表不受 Alembic/`create_all` 管理，從來不會真的拿去產生 DDL），但仍然填了跟 `db/schema_reference.sql` 一致的公式，供人閱讀對照。
 - **化學成分的「沒改過的元素保留原始文字寫法」規則，職責在前端**：後端收到的 `raw_text` 是什麼就存什麼，不會自己重新算。前端 `utils/steelForm.ts` 的 `compositionText()` 拿載入時的值來比：元素和上下限都沒變，就把原本的 `raw_text` 原封不動送回去（改了又改回原值也算沒變）；變了才用 `下限-上限`／`≤上限`／`≥下限` 三種格式重新產生。
 - **會刪除資料的存檔要先確認**：移除元素、取消整組標準退火條件，儲存前會列出來再問一次；修改紀錄寫下被移除的內容。
 - **清單搜尋**：名稱、簡稱、代碼、國籍規格、類別、子類別；關鍵字以空白分開，每個詞都要出現。
@@ -317,7 +331,7 @@ FLUSH PRIVILEGES;
 - **分組數上限**：第 7 節原文只說「分組數不能超過可顯示的欄數上限，超過要請使用者放寬容許範圍」，沒有具體數字（VBA 原始碼沒有重新核對），所以這裡**沒有硬編碼任何猜測的上限值**——`max_groups` 做成 API 的選填參數，使用者（或前端）自己決定要不要設上限；真的設了又超過，後端一樣是整段報錯，不會靜默截斷分組結果。
 - `anneal_preset_custom` 這兩個服務都是用 `text()` 原生 SQL 讀，不是 ORM model——因為它是通用表格引擎本來就在管的表（`grid_code=anneal_cus`），混合式 ORM 策略下這種表維持用 Core 讀，不另外建一份平行的 ORM 映射。
 - **對抗性審查補的防呆**：`hour_tolerance`/`temp_tolerance`/`max_groups` 原本沒有下限檢查，直接打 API（繞過前端 `el-input-number` 的 `:min="0"`）送負的容許範圍會得到一個「每筆都自成一組」的詭異結果而不是清楚的錯誤——補上 FastAPI `Query(..., ge=0)`／`ge=1`。
-- **退火規範**列出使用中鋼種的標準條件（含碳含量、退火型式）、啟用中的客製條件，以及第 6 節的四條公司規範。列印是 A4 橫向、每頁重複表頭，所以用一般的 `<table>`：Element Plus 的表格把表頭和內容分成兩個表格，列印時表頭不會重複，超出寬度的欄位也會被切掉。
+- **退火規範**列出使用中鋼種的標準條件（含碳含量、退火型式）、啟用中的客製條件，以及第 6 節的四條公司規範。目標硬度是熱處理那一組，單位另成一欄。列印是 A4 橫向、每頁重複表頭，所以用一般的 `<table>`：Element Plus 的表格把表頭和內容分成兩個表格，列印時表頭不會重複，超出寬度的欄位也會被切掉。
 
 ## 15. 使用者管理頁（`backend/app/services/admin_users.py`）
 
@@ -395,7 +409,7 @@ FLUSH PRIVILEGES;
 
 ## 17. 網頁和 Excel 刻意不同的地方
 
-Excel 和網頁共用同一份資料庫，所以資料的意義必須一致：`change_log` 的格式、範圍的語意、並發控制的方式。除此之外，網頁以功能正確為準，不照抄 Excel。
+Excel 和網頁共用同一份資料庫，所以資料的意義必須一致：`change_log` 的格式、範圍的語意、並發控制的方式。除此之外，網頁以功能正確為準，不照抄 Excel。資料庫的欄位也以好管理為準，不必為了 Excel 保留（2026-12-29 決定）。
 
 ### 17.1 差異一覽
 
@@ -454,3 +468,17 @@ API 的網址前面多了 `/param-console`。更新當下已經開著的舊分�
 1. 合進 `main`，在主機上跑 `deploy\deploy.ps1`。
 2. 用 root 對 `param_store_demo` 執行一次 `db\link_corner_radius.sql`（指令見 `deploy/demo-setup.md` 第 2 步）。之後如果重建 demo 的資料，要再執行一次，完整步驟在同一份文件的第 6 節。
 3. 請所有人在網站上按一次 F5。之前的版本沒有告訴瀏覽器要檢查更新，有些人可能還會看到舊畫面，或點選單沒有反應。從這一版開始不會再有這個問題：Caddyfile 加上了 `Cache-Control: no-cache`，更新當下開著的舊分頁也會提示重新載入（`frontend/src/router/failedPageLoads.ts`）。
+
+### 17.5 硬度改欄位的更新步驟（2026-12-29）
+
+新欄位見第 6.1 節。資料庫和網站要一起換：從執行 SQL 到部署完成，鋼種編輯、退火規範、以及用鋼種查的預設值查詢會打不開，其他頁面正常。
+
+1. 程式合進 `main`。
+2. 用 root 對 `param_store_demo` 和 `param_store` 各執行一次 `db\split_steel_hardness.sql`。可以重複執行，用法和還原的做法在檔案裡。
+3. 在主機上跑 `deploy\deploy.ps1`。
+
+這支 SQL 只改結構：熱處理保留原本的數值，補上單位 HRB；成型加工先留空，數值另外匯入，因為這個 repo 是公開的。
+
+資料庫和「系統參數」活頁簿不一致時，以資料庫為準；活頁簿只用來補資料庫沒有的值（2026-12-29 決定）。成型加工就是這樣來的。
+
+本機開發的資料庫照 README 用 `down -v` 重置再重載。

@@ -109,6 +109,8 @@ export function rowValues(table: ResolvedTable, row: GridRowData): LabelledValue
 }
 
 export function annealingValues(a: AnnealingDetail): LabelledValue[] {
+  // Unlike the others, the unit is the grade's own: 20 is soft in HRB and hard in HRC.
+  const hardness = (name: string, unit: string | null): string => (unit ? `${name} ${unit}` : name);
   return [
     { label: "退火型式", value: a.anneal_type },
     { label: "保溫溫度 ℃", value: a.hold_temp },
@@ -118,9 +120,11 @@ export function annealingValues(a: AnnealingDetail): LabelledValue[] {
     { label: "爐冷速率 ℃/h", value: a.cool_rate },
     { label: "爐冷至 ℃", value: a.cool_to_temp },
     { label: "爐冷時數 h", value: a.cool_hours },
-    { label: "HRB 下限", value: a.hrb_min },
-    { label: "HRB 上限", value: a.hrb_max },
-    { label: "HRB 中心值", value: a.hrb_center },
+    { label: hardness("熱處理硬度下限", a.heat_treat_hardness_unit), value: a.heat_treat_hardness_min },
+    { label: hardness("熱處理硬度上限", a.heat_treat_hardness_unit), value: a.heat_treat_hardness_max },
+    { label: hardness("熱處理硬度中心值", a.heat_treat_hardness_unit), value: a.heat_treat_hardness_center },
+    { label: hardness("成型加工硬度下限", a.forming_hardness_unit), value: a.forming_hardness_min },
+    { label: hardness("成型加工硬度上限", a.forming_hardness_unit), value: a.forming_hardness_max },
     { label: "AC1 溫度 ℃", value: a.ac1_temp },
   ];
 }

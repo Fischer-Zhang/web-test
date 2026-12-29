@@ -32,8 +32,12 @@ class AnnealingPayload(BaseModel):
     heat_rate: FiniteFloat | None = None
     cool_rate: FiniteFloat | None = None
     cool_to_temp: FiniteFloat | None = None
-    hrb_min: FiniteFloat | None = None
-    hrb_max: FiniteFloat | None = None
+    heat_treat_hardness_min: FiniteFloat | None = None
+    heat_treat_hardness_max: FiniteFloat | None = None
+    heat_treat_hardness_unit: str | None = None
+    forming_hardness_min: FiniteFloat | None = None
+    forming_hardness_max: FiniteFloat | None = None
+    forming_hardness_unit: str | None = None
 
 
 class AnnealingDetail(BaseModel):
@@ -46,13 +50,17 @@ class AnnealingDetail(BaseModel):
     heat_rate: int
     cool_rate: int
     cool_to_temp: int
-    hrb_min: float | None
-    hrb_max: float | None
+    heat_treat_hardness_min: float | None
+    heat_treat_hardness_max: float | None
+    heat_treat_hardness_unit: str | None
+    forming_hardness_min: float | None
+    forming_hardness_max: float | None
+    forming_hardness_unit: str | None
     # STORED GENERATED in the database (db/business-rules.md §6) -- read-only,
     # never part of a save request.
     heat_hours: float | None
     cool_hours: float | None
-    hrb_center: float | None
+    heat_treat_hardness_center: float | None
 
 
 class SteelGradeListItem(BaseModel):

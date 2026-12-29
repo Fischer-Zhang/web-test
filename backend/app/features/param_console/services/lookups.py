@@ -23,6 +23,8 @@ ELEMENT_VALUES = [
 # business logic (db/business-rules.md §9/§13), in the same order
 # v_param_overview's FIELD() sorts them.
 PROCESS_STATE_VALUES = ["冷抽中間品", "輕冷抽中間品", "冷抽最終品"]
+# Nor these: what a grade's hardness may be measured in (§6.1).
+HARDNESS_UNIT_VALUES = ["HRB", "HRC"]
 
 
 class LookupNotFoundError(Exception):
@@ -70,6 +72,8 @@ def list_lookup(db: Session, name: str) -> list[str]:
         return STATUS_VALUES
     if name == "elements":
         return ELEMENT_VALUES
+    if name == "hardness-units":
+        return HARDNESS_UNIT_VALUES
     if name == "process-states":
         return PROCESS_STATE_VALUES
     raise LookupNotFoundError(name)

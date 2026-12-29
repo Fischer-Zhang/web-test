@@ -77,16 +77,18 @@ CREATE TABLE param_store_demo.change_log           LIKE param_store.change_log;
 INSERT INTO param_store_demo.steel_grades        SELECT * FROM param_store.steel_grades;
 INSERT INTO param_store_demo.steel_compositions  SELECT * FROM param_store.steel_compositions;
 
--- steel_annealing has 3 STORED GENERATED columns (heat_hours, cool_hours,
--- hrb_center) -- MySQL rejects an explicit value for a generated column, so
--- this one needs an explicit column list that skips them; the database
--- recomputes them itself from the copied base columns.
-INSERT INTO param_store_demo.steel_annealing
-  (id, grade_id, ac1_temp, anneal_type, hold_temp, hold_hours, heat_rate,
-   cool_rate, cool_to_temp, hrb_min, hrb_max)
-SELECT id, grade_id, ac1_temp, anneal_type, hold_temp, hold_hours, heat_rate,
-       cool_rate, cool_to_temp, hrb_min, hrb_max
-FROM param_store.steel_annealing;
+-- steel_annealing has STORED GENERATED columns: MySQL rejects an explicit value
+-- for those and recomputes them itself, so every other column is listed. The
+-- list is read from the database: nothing to change here when a column is
+-- added or renamed.
+SET @cols = (
+  SELECT GROUP_CONCAT(COLUMN_NAME ORDER BY ORDINAL_POSITION)
+    FROM information_schema.COLUMNS
+   WHERE TABLE_SCHEMA = 'param_store' AND TABLE_NAME = 'steel_annealing' AND GENERATION_EXPRESSION = ''
+);
+SET @sql = CONCAT('INSERT INTO param_store_demo.steel_annealing (', @cols, ') SELECT ', @cols, ' FROM param_store.steel_annealing');
+PREPARE s FROM @sql;
+EXECUTE s;
 
 INSERT INTO param_store_demo.tolerance_segments     SELECT * FROM param_store.tolerance_segments;
 INSERT INTO param_store_demo.tolerance_values        SELECT * FROM param_store.tolerance_values;
@@ -103,9 +105,16 @@ INSERT INTO param_store_demo.console_grids           SELECT * FROM param_store.c
 INSERT INTO param_store_demo.console_fields          SELECT * FROM param_store.console_fields;
 INSERT INTO param_store_demo.change_log              SELECT * FROM param_store.change_log;
 
--- v_param_overview, recreated to point at the demo tables only.
-CREATE VIEW param_store_demo.v_param_overview AS
-select concat(`s`.`code`,'|',`v`.`process_state`) AS `item_key`,'啟用' AS `status`,'尺寸公差' AS `category`,`v`.`process_state` AS `subcategory`,`s`.`shape` AS `target`,`s`.`shape_param` AS `item`,concat(trim(trailing '.' from trim(trailing '0' from `s`.`size_gt`)),' < 尺寸 ≤ ',trim(trailing '.' from trim(trailing '0' from `s`.`size_le`))) AS `range_text`,concat(if((`v`.`tol_minus` = 0),'0',concat('-',trim(trailing '.' from trim(trailing '0' from `v`.`tol_minus`)))),' / ',if((`v`.`tol_plus` = 0),'0',concat('+',trim(trailing '.' from trim(trailing '0' from `v`.`tol_plus`))))) AS `value_text`,'mm' AS `unit`,'tolerance_values' AS `source_table`,`s`.`id` AS `source_id`,field(`v`.`process_state`,'冷抽中間品','輕冷抽中間品','冷抽最終品') AS `sort_no`,`s`.`updated_by` AS `updated_by`,`s`.`updated_at` AS `updated_at` from (`param_store_demo`.`tolerance_segments` `s` join `param_store_demo`.`tolerance_values` `v` on((`v`.`segment_id` = `s`.`id`))) union all select `g`.`name` AS `name`,`g`.`status` AS `status`,'材質' AS `材質`,'化學成分' AS `化學成分`,`g`.`name` AS `name`,concat(`g`.`standard`,'｜',`g`.`category`) AS `CONCAT(g.standard, '｜', g.category)`,NULL AS `NULL`,group_concat(concat(`c`.`element`,' ',`c`.`raw_text`) order by (field(`c`.`element`,'C','Si','Mn','P','S','Cr','Mo','Ni','V') = 0) ASC,field(`c`.`element`,'C','Si','Mn','P','S','Cr','Mo','Ni','V') ASC,`c`.`element` ASC separator '，') AS `Name_exp_22`,'wt%' AS `wt%`,'steel_compositions' AS `steel_compositions`,`g`.`id` AS `id`,1 AS `1`,`g`.`updated_by` AS `updated_by`,`g`.`updated_at` AS `updated_at` from (`param_store_demo`.`steel_grades` `g` join `param_store_demo`.`steel_compositions` `c` on((`c`.`grade_id` = `g`.`id`))) group by `g`.`id` union all select `g`.`name` AS `name`,`g`.`status` AS `status`,'材質' AS `材質`,'退火條件' AS `退火條件`,`g`.`name` AS `name`,`a`.`anneal_type` AS `anneal_type`,NULL AS `NULL`,concat('保溫 ',`a`.`hold_temp`,'°C × ',trim(trailing '.' from trim(trailing '0' from `a`.`hold_hours`)),'h，升溫 ',`a`.`heat_rate`,'°C/h，爐冷 ',`a`.`cool_rate`,'°C/h 至 ',`a`.`cool_to_temp`,'°C') AS `Name_exp_36`,NULL AS `NULL`,'steel_annealing' AS `steel_annealing`,`g`.`id` AS `id`,2 AS `2`,`g`.`updated_by` AS `updated_by`,`g`.`updated_at` AS `updated_at` from (`param_store_demo`.`steel_grades` `g` join `param_store_demo`.`steel_annealing` `a` on((`a`.`grade_id` = `g`.`id`))) union all select `g`.`name` AS `name`,`g`.`status` AS `status`,'材質' AS `材質`,'退火後硬度' AS `退火後硬度`,`g`.`name` AS `name`,'HRB' AS `HRB`,NULL AS `NULL`,concat(trim(trailing '.' from trim(trailing '0' from `a`.`hrb_min`)),'–',trim(trailing '.' from trim(trailing '0' from `a`.`hrb_max`)),'（中心 ',`a`.`hrb_center`,'）') AS `Name_exp_50`,'HRB' AS `HRB`,'steel_annealing' AS `steel_annealing`,`g`.`id` AS `id`,3 AS `3`,`g`.`updated_by` AS `updated_by`,`g`.`updated_at` AS `updated_at` from (`param_store_demo`.`steel_grades` `g` join `param_store_demo`.`steel_annealing` `a` on((`a`.`grade_id` = `g`.`id`))) where ((`a`.`hrb_min` is not null) or (`a`.`hrb_max` is not null)) union all select (convert(concat(`p`.`customer_product`,'|',ifnull(`p`.`model_category`,''),'|',`p`.`steel_grade`,'|',(case when (`p`.`size_min_mm` is null) then ifnull(trim(trailing '.' from trim(trailing '0' from cast(`p`.`size_max_mm` as decimal(12,3)))),'—') when (`p`.`size_max_mm` is null) then ifnull(trim(trailing '.' from trim(trailing '0' from cast(`p`.`size_min_mm` as decimal(12,3)))),'—') else concat(ifnull(trim(trailing '.' from trim(trailing '0' from cast(`p`.`size_min_mm` as decimal(12,3)))),'—'),'~',ifnull(trim(trailing '.' from trim(trailing '0' from cast(`p`.`size_max_mm` as decimal(12,3)))),'—')) end),'|',`p`.`anneal_pass_no`) using utf8mb4) collate utf8mb4_0900_ai_ci) AS `Name_exp_57`,if((`p`.`is_active` = 1),'啟用','停用') AS `IF(p.is_active = 1, '啟用', '停用')`,'退火預設' AS `退火預設`,'客製退火條件' AS `客製退火條件`,(convert(concat(`p`.`customer_product`,'-',ifnull(`p`.`model_category`,'')) using utf8mb4) collate utf8mb4_0900_ai_ci) AS `Name_exp_61`,(convert(concat(`p`.`steel_grade`,'　',`p`.`anneal_pass_no`,'退') using utf8mb4) collate utf8mb4_0900_ai_ci) AS `Name_exp_62`,(convert(concat('尺寸 ',(case when (`p`.`size_min_mm` is null) then ifnull(trim(trailing '.' from trim(trailing '0' from cast(`p`.`size_max_mm` as decimal(12,3)))),'—') when (`p`.`size_max_mm` is null) then ifnull(trim(trailing '.' from trim(trailing '0' from cast(`p`.`size_min_mm` as decimal(12,3)))),'—') else concat(ifnull(trim(trailing '.' from trim(trailing '0' from cast(`p`.`size_min_mm` as decimal(12,3)))),'—'),'~',ifnull(trim(trailing '.' from trim(trailing '0' from cast(`p`.`size_max_mm` as decimal(12,3)))),'—')) end),' mm') using utf8mb4) collate utf8mb4_0900_ai_ci) AS `Name_exp_63`,(convert(concat(ifnull(`p`.`soak_temp`,'—'),'°C × ',ifnull(trim(trailing '.' from trim(trailing '0' from cast(`p`.`soak_hours` as decimal(12,3)))),'—'),'h；HRB ',ifnull(trim(trailing '.' from trim(trailing '0' from cast(`p`.`hardness_min` as decimal(12,3)))),'—'),'–',ifnull(trim(trailing '.' from trim(trailing '0' from cast(`p`.`hardness_max` as decimal(12,3)))),'—')) using utf8mb4) collate utf8mb4_0900_ai_ci) AS `Name_exp_64`,NULL AS `NULL`,'anneal_preset_custom' AS `anneal_preset_custom`,NULL AS `NULL`,2 AS `2`,(convert(nullif(`p`.`updated_by`,'') using utf8mb4) collate utf8mb4_0900_ai_ci) AS `Name_exp_69`,`p`.`updated_at` AS `updated_at` from `param_store_demo`.`anneal_preset_custom` `p` order by `category`,`source_id`,`sort_no`;
+-- v_param_overview: production's definition, pointed at the demo tables only.
+SET @sql = (
+  SELECT CONCAT('CREATE VIEW param_store_demo.v_param_overview AS ',
+                REPLACE(VIEW_DEFINITION, '`param_store`.', '`param_store_demo`.'))
+    FROM information_schema.VIEWS
+   WHERE TABLE_SCHEMA = 'param_store' AND TABLE_NAME = 'v_param_overview'
+);
+PREPARE s FROM @sql;
+EXECUTE s;
+DEALLOCATE PREPARE s;
 
 -- ---------------------------------------------------------------------------
 -- 3. De-identification -- every statement below targets param_store_demo

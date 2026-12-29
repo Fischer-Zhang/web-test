@@ -24,8 +24,9 @@ def _base_payload(name: str) -> dict:
             "heat_rate": 100,
             "cool_rate": 10,
             "cool_to_temp": 600,
-            "hrb_min": 60,
-            "hrb_max": 75,
+            "heat_treat_hardness_min": 60,
+            "heat_treat_hardness_max": 75,
+            "heat_treat_hardness_unit": "HRB",
         },
     }
 
@@ -89,13 +90,32 @@ def test_create_rejects_cool_to_temp_above_hold_temp(editor_client):
     assert any("爐冷至溫度" in e for e in resp.json()["detail"]["errors"])
 
 
-def test_create_rejects_hrb_min_above_max(editor_client):
+@pytest.mark.parametrize(
+    ("kind", "low", "high", "unit", "expected"),
+    [
+        ("heat_treat", 90, 60, "HRB", ["熱處理硬度下限 不可大於 熱處理硬度上限"]),
+        ("forming", 22, 12, "HRC", ["成型加工硬度下限 不可大於 成型加工硬度上限"]),
+        # A number without its unit could be either scale.
+        ("forming", 12, 22, None, ["成型加工硬度單位 請選 HRB 或 HRC"]),
+        ("heat_treat", None, 75, " ", ["熱處理硬度單位 請選 HRB 或 HRC"]),
+        ("heat_treat", None, None, "HV", ["熱處理硬度單位 請選 HRB 或 HRC"]),
+        # Measured in HRB, but the unit was left at HRC.
+        (
+            "forming",
+            88,
+            98,
+            "HRC",
+            ["成型加工硬度下限（HRC） 必須介於 0–80", "成型加工硬度上限（HRC） 必須介於 0–80"],
+        ),
+    ],
+)
+def test_create_rejects_a_hardness_that_cannot_be_right(editor_client, kind, low, high, unit, expected):
     payload = _base_payload(_unique_name())
-    payload["annealing"]["hrb_min"] = 90
-    payload["annealing"]["hrb_max"] = 60
+    values = {"min": low, "max": high, "unit": unit}
+    payload["annealing"].update({f"{kind}_hardness_{part}": value for part, value in values.items()})
     resp = editor_client.post("/api/param-console/steel-grades", json=payload, headers=CSRF_HEADERS)
-    assert resp.status_code == 422
-    assert any("HRB" in e for e in resp.json()["detail"]["errors"])
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["detail"]["errors"] == [f"‧標準退火條件：{e}" for e in expected]
 
 
 def test_create_rejects_duplicate_element(editor_client):
@@ -129,7 +149,7 @@ def test_create_list_update_and_conflict_round_trip(editor_client, legacy_db):
     # STORED GENERATED columns, computed by the database itself (db/business-rules.md §6).
     assert detail["annealing"]["heat_hours"] == 1.7
     assert detail["annealing"]["cool_hours"] == 12.0
-    assert detail["annealing"]["hrb_center"] == 68.0
+    assert detail["annealing"]["heat_treat_hardness_center"] == 68.0
 
     # Update with the correct version: succeeds, version bumps.
     update_payload = _base_payload(name)
@@ -296,7 +316,7 @@ def _edit_of(detail: dict, **changes) -> dict:
     ).split()
     payload = {k: detail[k] for k in keys}
     if payload["annealing"]:
-        generated = ("heat_hours", "cool_hours", "hrb_center")
+        generated = ("heat_hours", "cool_hours", "heat_treat_hardness_center")
         payload["annealing"] = {k: v for k, v in payload["annealing"].items() if k not in generated}
     return {**payload, **changes}
 
@@ -317,7 +337,7 @@ def _log(client, table: str, record_key: str) -> list[tuple[str, str]]:
         ("hold_temp", 720.5, "保溫溫度 必須是整數"),
         ("hold_temp", 99999, "保溫溫度 必須介於 0–2000"),  # past SMALLINT: used to be a 500
         ("hold_hours", 6.25, "保溫時數 最多只能有 1 位小數"),
-        ("hrb_max", 1000, "HRB上限 必須介於 0–130"),
+        ("heat_treat_hardness_max", 1000, "熱處理硬度上限（HRB） 必須介於 0–130"),
         ("anneal_type", "長" * 65, "退火型式 不可超過 64 個字"),
     ],
 )
@@ -409,7 +429,8 @@ def test_every_change_is_logged_where_excel_logs_it(editor_client, legacy_db):
         {"element": "C", "min_pct": 0.05, "max_pct": 0.08, "raw_text": "0.05-0.08"},
         {"element": "Si", "min_pct": 0.1, "max_pct": None, "raw_text": "≥0.1"},
     ]
-    edit["annealing"].update(hold_temp=730, hrb_max=None, hold_hours=6)
+    edit["annealing"].update(hold_temp=730, heat_treat_hardness_max=None, hold_hours=6)
+    edit["annealing"].update(forming_hardness_min=12, forming_hardness_max=22, forming_hardness_unit="HRC")
     assert _put(editor_client, grade_id, edit).status_code == 200
 
     assert _log(editor_client, "steel_grades", name) == [
@@ -425,24 +446,41 @@ def test_every_change_is_logged_where_excel_logs_it(editor_client, legacy_db):
     assert _log(editor_client, "steel_annealing", name) == [
         ("修改", "保溫溫度 原值 720->730"),
         ("修改", "保溫時數 原值 (空)->6"),
-        ("修改", "HRB上限 原值 75->(空)"),
+        ("修改", "熱處理硬度上限 原值 75->(空)"),
+        ("修改", "成型加工硬度下限 原值 (空)->12"),
+        ("修改", "成型加工硬度上限 原值 (空)->22"),
+        ("修改", "成型加工硬度單位 原值 (空)->HRC"),
     ]
+    stored = _get(editor_client, grade_id)["annealing"]
+    assert [stored[f"heat_treat_hardness_{part}"] for part in ("min", "max", "unit")] == [60, None, "HRB"]
+    assert [stored[f"forming_hardness_{part}"] for part in ("min", "max", "unit")] == [12, 22, "HRC"]
 
 
 def test_removed_annealing_can_be_restored_from_the_log(editor_client, legacy_db):
     _, cleanup = legacy_db
     name = _unique_name()
     _register_cleanup(cleanup, name)
-    grade_id = _post(editor_client, _base_payload(name)).json()["id"]
+    annealing = {
+        **_base_payload(name)["annealing"],
+        "forming_hardness_min": 12,
+        "forming_hardness_max": 22,
+        "forming_hardness_unit": "HRC",
+    }
+    payload = {**_base_payload(name), "annealing": annealing}
+    grade_id = _post(editor_client, payload).json()["id"]
 
     detail = _get(editor_client, grade_id)
     assert _put(editor_client, grade_id, _edit_of(detail, annealing=None)).status_code == 200
     detail = _get(editor_client, grade_id)
     assert detail["annealing"] is None
-    values = "保溫溫度 720、升溫速率 100、爐冷速率 10、爐冷至溫度 600、HRB下限 60、HRB上限 75"
+    values = (
+        "保溫溫度 720、升溫速率 100、爐冷速率 10、爐冷至溫度 600、"
+        "熱處理硬度下限 60、熱處理硬度上限 75、熱處理硬度單位 HRB、"
+        "成型加工硬度下限 12、成型加工硬度上限 22、成型加工硬度單位 HRC"
+    )
     assert _log(editor_client, "steel_annealing", name) == [("刪除", f"刪除標準退火條件：{values}")]
 
-    again = _edit_of(detail, annealing=_base_payload(name)["annealing"])
+    again = _edit_of(detail, annealing=annealing)
     assert _put(editor_client, grade_id, again).status_code == 200
     assert _get(editor_client, grade_id)["annealing"]["cool_hours"] == 12.0
     assert _log(editor_client, "steel_annealing", name)[-1] == ("新增", f"新增標準退火條件：{values}")

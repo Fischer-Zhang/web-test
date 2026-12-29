@@ -85,8 +85,9 @@ class SteelComposition(LegacyBase):
 
 
 class SteelAnnealing(LegacyBase):
-    """標準退火條件，1:1 (UNIQUE grade_id)。heat_hours/cool_hours/hrb_center
-    是 MySQL STORED GENERATED 欄位 (db/business-rules.md §6) -- mapped_column's
+    """標準退火條件，1:1 (UNIQUE grade_id)。heat_hours/cool_hours/
+    heat_treat_hardness_center 是 MySQL STORED GENERATED 欄位
+    (db/business-rules.md §6) -- mapped_column's
     Computed() tells SQLAlchemy never to put these in an INSERT/UPDATE
     (confirmed: the compiled INSERT omits them entirely), which is the only
     thing that matters here since this table is never created via this ORM
@@ -110,11 +111,19 @@ class SteelAnnealing(LegacyBase):
     cool_hours: Mapped[Decimal | None] = mapped_column(
         DECIMAL(5, 1), Computed("ROUND((hold_temp - cool_to_temp) / NULLIF(cool_rate, 0), 1)"), nullable=True
     )
-    hrb_min: Mapped[Decimal | None] = mapped_column(DECIMAL(4, 1), nullable=True)
-    hrb_max: Mapped[Decimal | None] = mapped_column(DECIMAL(4, 1), nullable=True)
-    hrb_center: Mapped[Decimal | None] = mapped_column(
-        DECIMAL(4, 0), Computed("ROUND((hrb_min + hrb_max) / 2, 0)"), nullable=True
+    # Two hardness ranges, each in a unit of its own: 熱處理 (what annealing
+    # aims for) and 成型加工 (db/business-rules.md §6.1).
+    heat_treat_hardness_min: Mapped[Decimal | None] = mapped_column(DECIMAL(4, 1), nullable=True)
+    heat_treat_hardness_max: Mapped[Decimal | None] = mapped_column(DECIMAL(4, 1), nullable=True)
+    heat_treat_hardness_center: Mapped[Decimal | None] = mapped_column(
+        DECIMAL(4, 0),
+        Computed("ROUND((heat_treat_hardness_min + heat_treat_hardness_max) / 2, 0)"),
+        nullable=True,
     )
+    heat_treat_hardness_unit: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    forming_hardness_min: Mapped[Decimal | None] = mapped_column(DECIMAL(4, 1), nullable=True)
+    forming_hardness_max: Mapped[Decimal | None] = mapped_column(DECIMAL(4, 1), nullable=True)
+    forming_hardness_unit: Mapped[str | None] = mapped_column(String(8), nullable=True)
 
     grade: Mapped[SteelGrade] = relationship(back_populates="annealing")
 

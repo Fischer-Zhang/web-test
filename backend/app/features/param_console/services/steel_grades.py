@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, attributes
@@ -34,7 +35,7 @@ from app.features.param_console.schemas.steel_grade import (
 )
 from app.features.param_console.services.change_log import write_log
 from app.features.param_console.services.formatting import change_note, fit, range_text, show, typed_text
-from app.features.param_console.services.lookups import ELEMENT_VALUES, STATUS_VALUES
+from app.features.param_console.services.lookups import ELEMENT_VALUES, HARDNESS_UNIT_VALUES, STATUS_VALUES
 from app.features.param_console.services.number_rules import NumberRule, as_decimal
 from app.services.db_errors import DbProblem, refusals_explained
 from app.services.save_errors import (
@@ -63,23 +64,39 @@ _STATUS_LABEL = "使用狀態"
 _TEMPERATURE = NumberRule(0, 2000, 0)
 _PERCENT = NumberRule(0, 100, 4)
 _HARDNESS = NumberRule(0, 130, 1)
-_ANNEAL_NUMBERS: dict[str, tuple[str, NumberRule]] = {
-    "ac1_temp": ("AC1溫度", _TEMPERATURE),
-    "hold_temp": ("保溫溫度", NumberRule(0, 2000, 0, required=True)),
-    "hold_hours": ("保溫時數", NumberRule(0, 200, 1)),
-    "heat_rate": ("升溫速率", NumberRule(1, 2000, 0, required=True)),
-    "cool_rate": ("爐冷速率", NumberRule(1, 2000, 0, required=True)),
-    "cool_to_temp": ("爐冷至溫度", NumberRule(0, 2000, 0, required=True)),
-    "hrb_min": ("HRB下限", _HARDNESS),
-    "hrb_max": ("HRB上限", _HARDNESS),
+# Steel doesn't get past 70 on this scale: a 98 was measured in HRB.
+_HARDNESS_HRC = NumberRule(0, 80, 1)
+
+# In the order they are logged.
+_ANNEAL_LABELS = {
+    "anneal_type": "退火型式",
+    "ac1_temp": "AC1溫度",
+    "hold_temp": "保溫溫度",
+    "hold_hours": "保溫時數",
+    "heat_rate": "升溫速率",
+    "cool_rate": "爐冷速率",
+    "cool_to_temp": "爐冷至溫度",
+    "heat_treat_hardness_min": "熱處理硬度下限",
+    "heat_treat_hardness_max": "熱處理硬度上限",
+    "heat_treat_hardness_unit": "熱處理硬度單位",
+    "forming_hardness_min": "成型加工硬度下限",
+    "forming_hardness_max": "成型加工硬度上限",
+    "forming_hardness_unit": "成型加工硬度單位",
 }
-_ANNEAL_TYPE_LABEL = "退火型式"
+_ANNEAL_TEXTS = ("anneal_type", "heat_treat_hardness_unit", "forming_hardness_unit")
+_ANNEAL_RULES = {
+    "ac1_temp": _TEMPERATURE,
+    "hold_temp": NumberRule(0, 2000, 0, required=True),
+    "hold_hours": NumberRule(0, 200, 1),
+    "heat_rate": NumberRule(1, 2000, 0, required=True),
+    "cool_rate": NumberRule(1, 2000, 0, required=True),
+    "cool_to_temp": NumberRule(0, 2000, 0, required=True),
+}
 
 _LABELS = {
     **_BASIC_FIELD_LABELS,
-    **{column: label for column, (label, _) in _ANNEAL_NUMBERS.items()},
+    **_ANNEAL_LABELS,
     "status": _STATUS_LABEL,
-    "anneal_type": _ANNEAL_TYPE_LABEL,
     "element": "元素",
     "min_pct": "含量下限",
     "max_pct": "含量上限",
@@ -154,14 +171,14 @@ def _annealing_issues(a: AnnealingPayload) -> Iterator[SaveIssue]:
         return SaveIssue(0, "標準退火條件", tuple(f"annealing.{c}" for c in columns), message)
 
     wrong: set[str] = set()
-    for column, (label, rule) in _ANNEAL_NUMBERS.items():
+    for column, rule in _ANNEAL_RULES.items():
         problem = rule.problem(getattr(a, column))
         if problem:
             wrong.add(column)
-            yield issue((column,), f"{label} {problem}")
+            yield issue((column,), f"{_LABELS[column]} {problem}")
     limit = _max_length(SteelAnnealing, "anneal_type")
     if len((a.anneal_type or "").strip()) > limit:
-        yield issue(("anneal_type",), f"{_ANNEAL_TYPE_LABEL} 不可超過 {limit} 個字")
+        yield issue(("anneal_type",), f"{_LABELS['anneal_type']} 不可超過 {limit} 個字")
 
     if (
         a.cool_to_temp is not None
@@ -170,8 +187,21 @@ def _annealing_issues(a: AnnealingPayload) -> Iterator[SaveIssue]:
         and a.cool_to_temp >= a.hold_temp
     ):
         yield issue(("cool_to_temp", "hold_temp"), "爐冷至溫度 必須低於 保溫溫度")
-    if a.hrb_min is not None and a.hrb_max is not None and a.hrb_min > a.hrb_max:
-        yield issue(("hrb_min", "hrb_max"), "HRB下限 不可大於 HRB上限")
+
+    for kind in ("heat_treat_hardness", "forming_hardness"):
+        low_column, high_column, unit_column = f"{kind}_min", f"{kind}_max", f"{kind}_unit"
+        low, high = getattr(a, low_column), getattr(a, high_column)
+        unit = (getattr(a, unit_column) or "").strip()
+        # 20 is soft in HRB and hard in HRC: a number without its unit says nothing.
+        if unit not in HARDNESS_UNIT_VALUES and (unit or low is not None or high is not None):
+            yield issue((unit_column,), f"{_LABELS[unit_column]} 請選 {' 或 '.join(HARDNESS_UNIT_VALUES)}")
+        rule = _HARDNESS_HRC if unit == "HRC" else _HARDNESS
+        for column, value in ((low_column, low), (high_column, high)):
+            problem = rule.problem(value)
+            if problem:
+                yield issue((column,), f"{_LABELS[column]}{f'（{unit}）' if unit else ''} {problem}")
+        if low is not None and high is not None and low > high:
+            yield issue((low_column, high_column), f"{_LABELS[low_column]} 不可大於 {_LABELS[high_column]}")
 
 
 def validate_payload(payload: SteelGradeSaveRequest, stored: SteelGrade | None = None) -> list[SaveIssue]:
@@ -265,21 +295,20 @@ def _apply_compositions(grade: SteelGrade, payload: list[CompositionPayload]) ->
     return notes
 
 
+def _annealing_value(column: str, typed: Any, stored: Any = None) -> str | Decimal | None:
+    return typed_text(typed, stored) if column in _ANNEAL_TEXTS else _dec(typed)
+
+
 def _new_annealing(a: AnnealingPayload) -> SteelAnnealing:
     # Validated: the required numbers are there and whole.
-    numbers = {column: _dec(getattr(a, column)) for column in _ANNEAL_NUMBERS}
-    return SteelAnnealing(anneal_type=typed_text(a.anneal_type, None), **numbers)
+    return SteelAnnealing(**{c: _annealing_value(c, getattr(a, c)) for c in _ANNEAL_LABELS})
 
 
 def _describe_annealing(a: SteelAnnealing) -> str:
     """Every value on one line, so that removed conditions can be put back
     from the change log."""
-    parts = [f"{_ANNEAL_TYPE_LABEL} {a.anneal_type}"] if a.anneal_type else []
-    for column, (label, _) in _ANNEAL_NUMBERS.items():
-        value = getattr(a, column)
-        if value is not None:
-            parts.append(f"{label} {show(value)}")
-    return "、".join(parts)
+    values = {label: getattr(a, column) for column, label in _ANNEAL_LABELS.items()}
+    return "、".join(f"{label} {show(value)}" for label, value in values.items() if value not in (None, ""))
 
 
 def _apply_annealing(grade: SteelGrade, new: AnnealingPayload | None) -> list[tuple[str, str]]:
@@ -296,12 +325,9 @@ def _apply_annealing(grade: SteelGrade, new: AnnealingPayload | None) -> list[tu
         return [("刪除", note)]
 
     notes: list[tuple[str, str]] = []
-    anneal_type = typed_text(new.anneal_type, old.anneal_type)
-    if anneal_type != old.anneal_type:
-        notes.append(("修改", change_note(_ANNEAL_TYPE_LABEL, old.anneal_type, anneal_type)))
-        old.anneal_type = anneal_type
-    for column, (label, _) in _ANNEAL_NUMBERS.items():
-        old_value, new_value = getattr(old, column), _dec(getattr(new, column))
+    for column, label in _ANNEAL_LABELS.items():
+        old_value = getattr(old, column)
+        new_value = _annealing_value(column, getattr(new, column), old_value)
         if old_value != new_value:
             notes.append(("修改", change_note(label, old_value, new_value)))
             setattr(old, column, new_value)

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  annealingValues,
   canBeAsked,
   nothingFound,
   plainText,
@@ -98,6 +99,34 @@ describe("what is answered", () => {
 
   it("shows a zero, and that something is blank", () => {
     expect([0, "圓形類", "", null, undefined].map(shown)).toEqual([0, "圓形類", "—", "—", "—"]);
+  });
+
+  it("shows each hardness in the unit it was measured in", () => {
+    const values = annealingValues({
+      ac1_temp: null,
+      anneal_type: null,
+      hold_temp: 720,
+      hold_hours: null,
+      heat_rate: 100,
+      cool_rate: 10,
+      cool_to_temp: 600,
+      heat_treat_hardness_min: 60,
+      heat_treat_hardness_max: 75,
+      heat_treat_hardness_unit: "HRB",
+      forming_hardness_min: 12,
+      forming_hardness_max: null,
+      forming_hardness_unit: "HRC",
+      heat_hours: 1.7,
+      cool_hours: 12,
+      heat_treat_hardness_center: 68,
+    }).filter((v) => v.label.includes("硬度"));
+    expect(values.map((v) => `${v.label}: ${shown(v.value)}`)).toEqual([
+      "熱處理硬度下限 HRB: 60",
+      "熱處理硬度上限 HRB: 75",
+      "熱處理硬度中心值 HRB: 68",
+      "成型加工硬度下限 HRC: 12",
+      "成型加工硬度上限 HRC: —",
+    ]);
   });
 
   it("writes tolerances with their signs", () => {

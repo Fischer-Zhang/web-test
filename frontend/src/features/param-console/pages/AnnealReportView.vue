@@ -124,8 +124,8 @@ function onPrint(): void {
               <th colspan="3">
                 爐冷
               </th>
-              <th colspan="3">
-                目標硬度 HRB
+              <th colspan="4">
+                目標硬度
               </th>
             </tr>
             <tr>
@@ -139,6 +139,7 @@ function onPrint(): void {
               <th>下限</th>
               <th>上限</th>
               <th>中心值</th>
+              <th>單位</th>
             </tr>
           </thead>
           <tbody>
@@ -161,9 +162,10 @@ function onPrint(): void {
               <td>{{ row.cool_rate }}</td>
               <td>{{ row.cool_to_temp }}</td>
               <td>{{ shown(row.cool_hours) }}</td>
-              <td>{{ shown(row.hrb_min) }}</td>
-              <td>{{ shown(row.hrb_max) }}</td>
-              <td>{{ shown(row.hrb_center) }}</td>
+              <td>{{ shown(row.heat_treat_hardness_min) }}</td>
+              <td>{{ shown(row.heat_treat_hardness_max) }}</td>
+              <td>{{ shown(row.heat_treat_hardness_center) }}</td>
+              <td>{{ shown(row.heat_treat_hardness_unit) }}</td>
             </tr>
           </tbody>
         </table>
@@ -268,7 +270,9 @@ table {
 }
 th,
 td {
-  padding: 5px 6px;
+  /* Narrow at the sides so that the 17 columns fit: otherwise 碳 % wraps, most
+     rows get two lines, and the print goes from 5 pages to 7. */
+  padding: 5px 4px;
   border: 1px solid #c3ccd3;
   text-align: center;
 }
@@ -308,7 +312,7 @@ tbody tr:hover {
   }
   th,
   td {
-    padding: 0.8mm 1mm;
+    padding: 0.8mm 0.6mm;
   }
   th {
     /* Browsers leave backgrounds out unless told not to. */

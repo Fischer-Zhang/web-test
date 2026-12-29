@@ -166,15 +166,19 @@ export interface AnnealingPayload {
   heat_rate: number | null;
   cool_rate: number | null;
   cool_to_temp: number | null;
-  hrb_min: number | null;
-  hrb_max: number | null;
+  heat_treat_hardness_min: number | null;
+  heat_treat_hardness_max: number | null;
+  heat_treat_hardness_unit: string | null;
+  forming_hardness_min: number | null;
+  forming_hardness_max: number | null;
+  forming_hardness_unit: string | null;
 }
 
 export interface AnnealingDetail extends AnnealingPayload {
   // STORED GENERATED in the database -- read-only, never sent back on save.
   heat_hours: number | null;
   cool_hours: number | null;
-  hrb_center: number | null;
+  heat_treat_hardness_center: number | null;
 }
 
 export interface SteelGradeListItem {
@@ -351,9 +355,10 @@ export interface StandardAnnealRow {
   cool_rate: number;
   cool_to_temp: number;
   cool_hours: number | null;
-  hrb_min: number | null;
-  hrb_max: number | null;
-  hrb_center: number | null;
+  heat_treat_hardness_min: number | null;
+  heat_treat_hardness_max: number | null;
+  heat_treat_hardness_center: number | null;
+  heat_treat_hardness_unit: string | null;
 }
 
 export interface CustomAnnealRow {

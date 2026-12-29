@@ -17,9 +17,11 @@ class StandardAnnealRow(BaseModel):
     cool_rate: int
     cool_to_temp: int
     cool_hours: float | None
-    hrb_min: float | None
-    hrb_max: float | None
-    hrb_center: float | None
+    # What annealing aims for; the hardness after forming is not in this report.
+    heat_treat_hardness_min: float | None
+    heat_treat_hardness_max: float | None
+    heat_treat_hardness_center: float | None
+    heat_treat_hardness_unit: str | None
 
 
 class CustomAnnealRow(BaseModel):

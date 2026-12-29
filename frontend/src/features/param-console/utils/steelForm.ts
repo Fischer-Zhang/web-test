@@ -46,8 +46,12 @@ const NO_ANNEALING: AnnealingPayload = {
   heat_rate: null,
   cool_rate: null,
   cool_to_temp: null,
-  hrb_min: null,
-  hrb_max: null,
+  heat_treat_hardness_min: null,
+  heat_treat_hardness_max: null,
+  heat_treat_hardness_unit: null,
+  forming_hardness_min: null,
+  forming_hardness_max: null,
+  forming_hardness_unit: null,
 };
 const ANNEALING_COLUMNS = Object.keys(NO_ANNEALING) as (keyof AnnealingPayload)[];
 
@@ -191,7 +195,14 @@ export function planGradeSave(form: GradeForm, version: number | null): GradeSav
         max_pct: row.max_pct,
         raw_text: compositionText(row),
       })),
-      annealing: form.hasAnnealing ? { ...form.annealing, anneal_type: form.annealing.anneal_type || null } : null,
+      annealing: form.hasAnnealing
+        ? {
+            ...form.annealing,
+            anneal_type: form.annealing.anneal_type || null,
+            heat_treat_hardness_unit: form.annealing.heat_treat_hardness_unit || null,
+            forming_hardness_unit: form.annealing.forming_hardness_unit || null,
+          }
+        : null,
     },
     compositionUids: rows.map((row) => row.uid),
   };

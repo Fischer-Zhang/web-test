@@ -38,7 +38,10 @@ import {
 // to) are in utils/steelForm.ts. AppLayout.vue mounts the page anew for every
 // grade, so nothing here has to be reset when going from one to the next.
 
-type AnnealingNumber = Exclude<keyof AnnealingPayload, "anneal_type">;
+type AnnealingNumber = Exclude<
+  keyof AnnealingPayload,
+  "anneal_type" | "heat_treat_hardness_unit" | "forming_hardness_unit"
+>;
 
 const ANNEALING_FIELDS: { column: AnnealingNumber; label: string; required?: boolean }[] = [
   { column: "hold_temp", label: "保溫溫度 ℃", required: true },
@@ -47,9 +50,17 @@ const ANNEALING_FIELDS: { column: AnnealingNumber; label: string; required?: boo
   { column: "heat_rate", label: "升溫速率 ℃/hr", required: true },
   { column: "cool_rate", label: "爐冷速率 ℃/hr", required: true },
   { column: "cool_to_temp", label: "爐冷至溫度 ℃", required: true },
-  { column: "hrb_min", label: "HRB 下限" },
-  { column: "hrb_max", label: "HRB 上限" },
 ];
+// Each gets a row of the form to itself: 下限, 上限 and the unit they are in.
+const HARDNESSES = [
+  {
+    label: "熱處理硬度",
+    low: "heat_treat_hardness_min",
+    high: "heat_treat_hardness_max",
+    unit: "heat_treat_hardness_unit",
+  },
+  { label: "成型加工硬度", low: "forming_hardness_min", high: "forming_hardness_max", unit: "forming_hardness_unit" },
+] as const;
 
 const route = useRoute();
 const router = useRouter();
@@ -64,6 +75,7 @@ const lookups = ref({
   annealTypes: [] as string[],
   elements: [] as string[],
   statuses: [] as string[],
+  hardnessUnits: [] as string[],
 });
 const detail = ref<SteelGradeDetail | null>(null);
 /** What is in the database, in the same shape as `form`; null for a new grade. */
@@ -79,15 +91,19 @@ const created = ref(false);
 const { loading, problem, load } = useLoad(
   async () => {
     const lookup = async (name: string): Promise<string[]> => (await api.get<string[]>(`/lookups/${name}`)).data;
-    const [standards, categories, annealTypes, elements, statuses, grade] = await Promise.all([
+    const [standards, categories, annealTypes, elements, statuses, hardnessUnits, grade] = await Promise.all([
       lookup("standards"),
       lookup("categories"),
       lookup("anneal-types"),
       lookup("elements"),
       lookup("statuses"),
+      lookup("hardness-units"),
       isNew ? null : api.get<SteelGradeDetail>(`/steel-grades/${gradeId}`),
     ]);
-    return { lookups: { standards, categories, annealTypes, elements, statuses }, grade: grade?.data ?? null };
+    return {
+      lookups: { standards, categories, annealTypes, elements, statuses, hardnessUnits },
+      grade: grade?.data ?? null,
+    };
   },
   (data) => {
     lookups.value = data.lookups;
@@ -448,6 +464,46 @@ async function onDiscard(): Promise<void> {
                   <NumberInput v-model="form.annealing[f.column]" />
                 </EditCell>
               </el-form-item>
+              <template
+                v-for="hardness in HARDNESSES"
+                :key="hardness.unit"
+              >
+                <el-form-item
+                  :label="`${hardness.label}下限`"
+                  :error="problemOf(`annealing.${hardness.low}`)"
+                  class="starts-row"
+                >
+                  <EditCell v-bind="cell(`annealing.${hardness.low}`)">
+                    <NumberInput v-model="form.annealing[hardness.low]" />
+                  </EditCell>
+                </el-form-item>
+                <el-form-item
+                  :label="`${hardness.label}上限`"
+                  :error="problemOf(`annealing.${hardness.high}`)"
+                >
+                  <EditCell v-bind="cell(`annealing.${hardness.high}`)">
+                    <NumberInput v-model="form.annealing[hardness.high]" />
+                  </EditCell>
+                </el-form-item>
+                <el-form-item
+                  :label="`${hardness.label}單位`"
+                  :error="problemOf(`annealing.${hardness.unit}`)"
+                >
+                  <EditCell v-bind="cell(`annealing.${hardness.unit}`)">
+                    <el-select
+                      v-model="form.annealing[hardness.unit]"
+                      clearable
+                    >
+                      <el-option
+                        v-for="u in lookups.hardnessUnits"
+                        :key="u"
+                        :label="u"
+                        :value="u"
+                      />
+                    </el-select>
+                  </EditCell>
+                </el-form-item>
+              </template>
             </el-form>
             <p
               v-if="detail?.annealing"
@@ -455,7 +511,7 @@ async function onDiscard(): Promise<void> {
             >
               資料庫自動算出：升溫時數 {{ detail.annealing.heat_hours ?? "—" }} h、
               爐冷時數 {{ detail.annealing.cool_hours ?? "—" }} h、
-              HRB 中心 {{ detail.annealing.hrb_center ?? "—" }}（存檔後會依新的數值重新計算）
+              熱處理硬度中心值 {{ detail.annealing.heat_treat_hardness_center ?? "—" }}（存檔後會依新的數值重新計算）
             </p>
           </template>
         </div>
@@ -484,6 +540,9 @@ async function onDiscard(): Promise<void> {
 }
 .whole-row {
   grid-column: 1 / -1;
+}
+.starts-row {
+  grid-column-start: 1;
 }
 @media (max-width: 1000px) {
   .form-grid {

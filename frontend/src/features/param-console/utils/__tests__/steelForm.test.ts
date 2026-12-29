@@ -46,11 +46,15 @@ const DETAIL: SteelGradeDetail = {
     heat_rate: 100,
     cool_rate: 20,
     cool_to_temp: 600,
-    hrb_min: null,
-    hrb_max: 80,
+    heat_treat_hardness_min: null,
+    heat_treat_hardness_max: 80,
+    heat_treat_hardness_unit: "HRB",
+    forming_hardness_min: 12,
+    forming_hardness_max: 22,
+    forming_hardness_unit: "HRC",
     heat_hours: 7,
     cool_hours: 5,
-    hrb_center: null,
+    heat_treat_hardness_center: null,
   },
 };
 
@@ -107,9 +111,10 @@ describe("describeGradeChanges", () => {
       changesAfter((f) => {
         f.compositions.push({ ...newComposition(), element: "P", max_pct: 0.03 });
         f.annealing.hold_temp = 710;
-        f.annealing.hrb_min = 60;
+        f.annealing.heat_treat_hardness_min = 60;
+        f.annealing.forming_hardness_unit = "HRB";
       }),
-    ).toBe("修改 3 處");
+    ).toBe("修改 4 處");
   });
 
   it("ignores stray spaces and blank rows", () => {
@@ -163,15 +168,21 @@ describe("planGradeSave", () => {
       heat_rate: 100,
       cool_rate: 20,
       cool_to_temp: 600,
-      hrb_min: null,
-      hrb_max: 80,
+      heat_treat_hardness_min: null,
+      heat_treat_hardness_max: 80,
+      heat_treat_hardness_unit: "HRB",
+      forming_hardness_min: 12,
+      forming_hardness_max: 22,
+      forming_hardness_unit: "HRC",
     });
   });
 
   it("sends a blank number as blank, never as 0", () => {
     const form = blankForm();
     form.hasAnnealing = true;
+    form.annealing.forming_hardness_unit = ""; // what a cleared box holds
     expect(planGradeSave(form, null).payload.annealing?.hold_temp).toBeNull();
+    expect(planGradeSave(form, null).payload.annealing?.forming_hardness_unit).toBeNull();
     expect(planGradeSave(form, null).payload.compositions).toEqual([]);
   });
 });

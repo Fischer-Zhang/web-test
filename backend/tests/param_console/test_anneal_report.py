@@ -19,12 +19,15 @@ def test_report_lists_standard_and_custom_side_by_side(viewer_client):
     assert "TEST-SCM415" not in standard_names
 
     row = next(r for r in body["standard"] if r["grade_name"] == "TEST-1008")
-    # heat_hours/cool_hours/hrb_center are the database's own STORED
+    # heat_hours/cool_hours/..._center are the database's own STORED
     # GENERATED columns -- this pins the same values already confirmed in
     # Phase 4's verification, not a value this report invented itself.
     assert row["heat_hours"] == 1.7
     assert row["cool_hours"] == 12.0
-    assert row["hrb_center"] == 68.0
+    assert row["heat_treat_hardness_center"] == 68.0
+    assert row["heat_treat_hardness_unit"] == "HRB"
+    hard = next(r for r in body["standard"] if r["grade_name"] == "TEST-1010")
+    assert (hard["heat_treat_hardness_min"], hard["heat_treat_hardness_unit"]) == (20.0, "HRC")
     assert row["carbon"] == "0.06-0.08"
     # Not every grade has its carbon content filled in.
     assert next(r for r in body["standard"] if r["grade_name"] == "TEST-1010")["carbon"] is None

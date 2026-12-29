@@ -4,6 +4,7 @@ from pydantic import BaseModel
 
 
 class StandardAnnealRow(BaseModel):
+    grade_id: int
     grade_name: str
     standard: str
     category: str
@@ -27,6 +28,8 @@ class StandardAnnealRow(BaseModel):
 
 
 class CustomAnnealRow(BaseModel):
+    # How the page 退火客製 knows this row; None when that page is switched off.
+    record_key: str | None
     customer_product: str
     model_category: str
     steel_grade: str

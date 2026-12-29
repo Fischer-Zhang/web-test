@@ -347,6 +347,7 @@ export interface FurnaceGroupResponse {
 }
 
 export interface StandardAnnealRow extends Hardness {
+  grade_id: number;
   grade_name: string;
   standard: string;
   category: string;
@@ -364,6 +365,8 @@ export interface StandardAnnealRow extends Hardness {
 }
 
 export interface CustomAnnealRow {
+  /** How the page 退火客製 knows this row; null when that page is switched off. */
+  record_key: string | null;
   customer_product: string;
   model_category: string;
   steel_grade: string;

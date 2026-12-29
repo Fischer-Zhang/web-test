@@ -1,13 +1,19 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
+import type { RouteLocationRaw } from "vue-router";
 
 import LoadProblem from "@/components/LoadProblem.vue";
 import { useLoad } from "@/composables/useLoad";
 import { formatDateTime } from "@/utils/format";
 
 import { api } from "../api";
-import type { AnnealReportResponse, CustomAnnealRow } from "../types";
+import RecordLink from "../components/RecordLink.vue";
+import { useAddressFilters } from "../composables/useAddressFilters";
+import { useReturnToPlace } from "../composables/useReturnToPlace";
+import type { AnnealReportResponse, CustomAnnealRow, StandardAnnealRow } from "../types";
+import { customTable } from "../utils/customAnneal";
 import { HARDNESS_KINDS, type HardnessKind, hardnessRange } from "../utils/hardness";
+import { rangeText } from "../utils/steelForm";
 
 // Part of the report, not of the database: the wording is that of the Excel
 // report, unit of the nitrogen included (db/business-rules.md section 6).
@@ -25,8 +31,14 @@ const COMPANY_RULES = [
 ];
 
 const report = ref<AnnealReportResponse | null>(null);
-// The table shows one of the two, on paper as well.
-const kind = ref<HardnessKind>("heat_treat");
+const custom = computed(() => customTable(report.value?.custom ?? []));
+// The table shows one of the two, on paper as well. In the address, so that
+// coming back from a record that was opened shows the same one again.
+const { applied, apply } = useAddressFilters(["hardness"]);
+const kind = computed<HardnessKind>({
+  get: () => (applied.value.hardness === "forming" ? "forming" : "heat_treat"),
+  set: (hardness) => apply({ hardness: hardness === "heat_treat" ? "" : hardness }),
+});
 const kinds = Object.entries(HARDNESS_KINDS).map(([value, label]) => ({ value, label }));
 // On paper nobody can tell any more how old the values are.
 const readAt = ref("");
@@ -38,12 +50,25 @@ const { loading, problem, load } = useLoad(
     readAt.value = formatDateTime(new Date());
   },
 );
-onMounted(load);
+const returnToPlace = useReturnToPlace();
+onMounted(async () => {
+  if (await load()) await returnToPlace();
+});
 
 const shown = (value: string | number | null): string | number => (value === null || value === "" ? "—" : value);
 
 const sizeOf = (row: CustomAnnealRow): string =>
   row.size_min_mm === null ? String(row.size_max_mm) : `${row.size_min_mm}~${row.size_max_mm}`;
+
+const gradePage = (row: StandardAnnealRow): RouteLocationRaw => ({
+  name: "param-console.steel-grade-edit",
+  params: { id: row.grade_id },
+  query: { section: "annealing" },
+});
+const customPage = (row: CustomAnnealRow): RouteLocationRaw | null =>
+  row.record_key === null
+    ? null
+    : { name: "param-console.grid-detail", params: { code: "anneal_cus" }, query: { focus: row.record_key } };
 
 function onPrint(): void {
   window.print();
@@ -65,7 +90,8 @@ function onPrint(): void {
           <h2>退火規範</h2>
           <p class="page-hint">
             使用中鋼種的標準條件 {{ report.standard.length }} 筆，啟用中的客製條件
-            {{ report.custom.length }} 筆。資料時間：{{ readAt }}
+            {{ report.custom.length }} 筆（{{ custom.products.length }} 個產品）。資料時間：{{ readAt }}。
+            <span class="on-screen">點鋼種，或客製的溫度、時數、硬度，就到那一筆資料。</span>
           </p>
         </div>
         <div class="page-actions">
@@ -92,7 +118,7 @@ function onPrint(): void {
       </div>
 
       <div
-        class="surface-card section standard"
+        class="surface-card section"
         :class="{ 'is-forming': kind === 'forming' }"
       >
         <div class="section-head">
@@ -174,7 +200,9 @@ function onPrint(): void {
               <td>{{ row.standard }}</td>
               <td>{{ row.category }}</td>
               <td class="name">
-                {{ row.grade_name }}
+                <RecordLink :to="gradePage(row)">
+                  {{ row.grade_name }}
+                </RecordLink>
               </td>
               <td>{{ shown(row.carbon) }}</td>
               <td>{{ shown(row.anneal_type) }}</td>
@@ -223,42 +251,90 @@ function onPrint(): void {
               <th rowspan="2">
                 尺寸 mm
               </th>
-              <th rowspan="2">
-                退次
+              <th
+                v-for="n in custom.passNumbers"
+                :key="n"
+                colspan="2"
+              >
+                第 {{ n }} 退
               </th>
-              <th colspan="2">
-                保溫
-              </th>
-              <th colspan="3">
-                目標硬度 HRB
+              <th
+                colspan="2"
+                class="of-kind"
+              >
+                {{ HARDNESS_KINDS.heat_treat }}硬度
               </th>
             </tr>
             <tr>
-              <th>溫度 ℃</th>
-              <th>時數 h</th>
-              <th>下限</th>
-              <th>上限</th>
-              <th>中心值</th>
+              <template
+                v-for="n in custom.passNumbers"
+                :key="n"
+              >
+                <th class="pass">
+                  溫度<br>℃
+                </th>
+                <th class="pass">
+                  時數<br>h
+                </th>
+              </template>
+              <th class="of-kind range">
+                範圍<br><span class="center">(中心值)</span>
+              </th>
+              <th class="of-kind unit">
+                單位
+              </th>
             </tr>
           </thead>
           <tbody>
             <tr
-              v-for="(row, i) in report.custom"
+              v-for="({ first, passes }, i) in custom.products"
               :key="i"
+              :class="{ 'next-customer': first.customer_product !== custom.products[i - 1]?.first.customer_product }"
             >
               <td>{{ i + 1 }}</td>
               <td class="name">
-                {{ row.customer_product }}
+                {{ first.customer_product }}
               </td>
-              <td>{{ shown(row.model_category) }}</td>
-              <td>{{ row.steel_grade }}</td>
-              <td>{{ sizeOf(row) }}</td>
-              <td>{{ row.anneal_pass_no }} 退</td>
-              <td>{{ row.soak_temp }}</td>
-              <td>{{ row.soak_hours }}</td>
-              <td>{{ row.hardness_min }}</td>
-              <td>{{ row.hardness_max }}</td>
-              <td>{{ shown(row.hardness_target) }}</td>
+              <td>{{ shown(first.model_category) }}</td>
+              <td>{{ first.steel_grade }}</td>
+              <td>{{ sizeOf(first) }}</td>
+              <template
+                v-for="(pass, n) in passes"
+                :key="n"
+              >
+                <template v-if="pass">
+                  <td>
+                    <RecordLink :to="customPage(pass)">
+                      {{ pass.soak_temp }}
+                    </RecordLink>
+                  </td>
+                  <td>
+                    <RecordLink :to="customPage(pass)">
+                      {{ pass.soak_hours }}
+                    </RecordLink>
+                  </td>
+                </template>
+                <td
+                  v-else
+                  colspan="2"
+                  class="no-pass"
+                >
+                  —
+                </td>
+              </template>
+              <td class="of-kind range">
+                <RecordLink :to="customPage(first)">
+                  {{ rangeText(first.hardness_min, first.hardness_max, "~") }}
+                  <span
+                    v-if="first.hardness_target !== null"
+                    class="center"
+                  >({{ first.hardness_target }})</span>
+                </RecordLink>
+              </td>
+              <!-- The table in the database has no unit: these are all HRB. -->
+              <td class="of-kind">
+                HRB
+              </td>
             </tr>
           </tbody>
         </table>
@@ -289,14 +365,14 @@ h3 {
 .section-head h3 {
   margin: 0;
 }
-/* Which hardness the table shows: its columns have the colour of the button,
-   down to the last row, where button and head are out of sight. */
-.standard {
+/* Which hardness a table shows: its columns have the colour of the button, down
+   to the last row, where button and head are out of sight. */
+.section {
   --kind-color: #b4530a;
   --kind-head: #fdebd8;
   --kind-cell: #fffaf5;
 }
-.standard.is-forming {
+.section.is-forming {
   --kind-color: var(--el-color-primary);
   --kind-head: #d9e5f8;
   --kind-cell: #f6f9fe;
@@ -359,6 +435,15 @@ th.of-kind {
 .unit {
   width: 3.5em;
 }
+.pass {
+  width: 4.2em;
+}
+.no-pass {
+  color: #b9c2cf;
+}
+.next-customer:not(:first-child) td {
+  border-top: 2px solid #8fa0b8;
+}
 .center {
   color: #5a6478;
   font-weight: 400;
@@ -377,7 +462,8 @@ tbody tr:hover td {
     border-radius: 0;
     overflow: visible;
   }
-  .kinds {
+  .kinds,
+  .on-screen {
     display: none;
   }
   h3,

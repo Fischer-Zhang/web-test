@@ -13,7 +13,12 @@ from sqlalchemy.orm import Session
 
 from app.features.param_console.models import SteelAnnealing, SteelComposition, SteelGrade
 from app.features.param_console.schemas.anneal_report import CustomAnnealRow, StandardAnnealRow
+from app.features.param_console.services.grid_engine.config import load_grid_spec
+from app.features.param_console.services.grid_engine.logic import compute_record_key
+from app.features.param_console.services.grid_engine.service import list_grids
 from app.features.param_console.services.steel_grades import composition_text
+
+_CUSTOM_GRID = "anneal_cus"
 
 
 def _number(value: Decimal | None) -> float | None:
@@ -35,6 +40,7 @@ def _standard_rows(db: Session) -> list[StandardAnnealRow]:
     for grade, annealing, carbon in db.execute(stmt):
         rows.append(
             StandardAnnealRow(
+                grade_id=grade.id,
                 grade_name=grade.name,
                 standard=grade.standard,
                 category=grade.category,
@@ -68,8 +74,11 @@ def _custom_rows(db: Session) -> list[CustomAnnealRow]:
             "ORDER BY customer_product, model_category, steel_grade, size_max_mm, size_min_mm, anneal_pass_no"
         )
     ).mappings()
+    has_page = any(grid["grid_code"] == _CUSTOM_GRID for grid in list_grids(db))
+    spec = load_grid_spec(db, _CUSTOM_GRID) if has_page else None
     return [
         CustomAnnealRow(
+            record_key=compute_record_key(spec, dict(r)) if spec else None,
             customer_product=r["customer_product"],
             model_category=r["model_category"],
             steel_grade=r["steel_grade"],

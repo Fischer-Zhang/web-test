@@ -35,7 +35,7 @@ class SimpleCsrfMiddleware(BaseHTTPMiddleware):
 def create_app() -> FastAPI:
     # Fail at startup, loudly, rather than serve with a guessable JWT secret.
     get_settings().check_safe_to_serve()
-    app = FastAPI(title="製程系統入口 API", version="0.1.0")
+    app = FastAPI(title="主數據管理系統 API", version="0.1.0")
     app.add_middleware(SimpleCsrfMiddleware)
     register_error_handlers(app)
     app.include_router(health_routes.router)

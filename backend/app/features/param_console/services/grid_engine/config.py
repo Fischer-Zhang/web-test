@@ -136,9 +136,8 @@ def load_grid_spec(db: Session, grid_code: str) -> GridSpec:
         .first()
     )
     if grid_row is None:
-        raise HTTPException(
-            status.HTTP_404_NOT_FOUND, f"找不到通用表格「{grid_code}」的設定（console_grids）。"
-        )
+        # Not in console_grids, or switched off there (is_active = 0).
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "找不到這個頁面，可能已經停用。")
 
     table_name = grid_row["table_name"]
     if not valid_ident(table_name):

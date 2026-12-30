@@ -46,6 +46,8 @@ def test_schema_returns_known_fields(viewer_client):
 def test_schema_unknown_grid_code_404s(viewer_client):
     resp = viewer_client.get("/api/param-console/grids/no_such_grid/schema")
     assert resp.status_code == 404
+    # The page shows this text as it is, so it names no table and no setting.
+    assert resp.json()["detail"] == "找不到這個頁面，可能已經停用。"
 
 
 def test_viewer_cannot_save(viewer_client, legacy_db):

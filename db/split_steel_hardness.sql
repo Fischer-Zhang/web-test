@@ -7,7 +7,8 @@
 --   （固定是 HRB）              heat_treat_hardness_unit
 --   （沒有）                    forming_hardness_min、forming_hardness_max、forming_hardness_unit
 --
--- 原本的數值都留著，單位補上 HRB；總覽（v_param_overview）改讀新的欄位。
+-- 原本的數值都留著，單位補上 HRB；總覽（v_param_overview）和「管理項目」計算筆數的條件
+-- （prop_item_links）改讀新的欄位。
 -- 只改結構，不含任何要匯入的硬度數值：這個 repo 是公開的。
 --
 -- 為什麼不是 Alembic：steel_annealing 是原本就有的表，不歸它管，網站帳號也沒有改結構的
@@ -67,6 +68,13 @@ SET @sql = (
 PREPARE s FROM @sql;
 EXECUTE s;
 DEALLOCATE PREPARE s;
+
+-- 「管理項目」計算筆數的條件也寫著欄位名稱，沒有一起換的話，那一項會變成「設定有誤」。
+UPDATE prop_item_links
+   SET filter_sql = 'heat_treat_hardness_min IS NOT NULL OR heat_treat_hardness_max IS NOT NULL'
+ WHERE item_code = 'A3-012'
+   AND source_table = 'steel_annealing'
+   AND filter_sql = 'hrb_min IS NOT NULL OR hrb_max IS NOT NULL';
 -- [結構結束]
 
 SET SESSION sql_safe_updates = @safe;
@@ -102,3 +110,8 @@ SELECT '成型加工', forming_hardness_unit, COUNT(*) FROM steel_annealing GROU
 -- PREPARE s FROM @sql;
 -- EXECUTE s;
 -- DEALLOCATE PREPARE s;
+-- UPDATE prop_item_links
+--    SET filter_sql = 'hrb_min IS NOT NULL OR hrb_max IS NOT NULL'
+--  WHERE item_code = 'A3-012'
+--    AND source_table = 'steel_annealing'
+--    AND filter_sql = 'heat_treat_hardness_min IS NOT NULL OR heat_treat_hardness_max IS NOT NULL';

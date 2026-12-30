@@ -225,6 +225,7 @@ CI（`.github/workflows/ci.yml`）在每次 push / PR 都會自動跑這些（�
 - **自己的資料表**用 `app.db.base.Base`，名稱以 `app_quality_report_` 開頭。不是 `app_` 開頭的表，Alembic 一律不處理；Excel 在用的表也不能用 migration 改。
 - **權限**：功能的 API 一律要登入。會改資料的要自己加上 `require_role(...)`（在 `app/api/deps.py`）。角色目前是全站共用的，還不能依功能分開設定。
 - **業務規則**寫在自己資料夾的 `README.md`。`db/business-rules.md` 只寫預設值參數主控台和登入。
+- **網頁上的文字只寫使用方法**：怎麼操作、改了會怎樣、為什麼查不到。開發的備註寫在程式註解或文件裡。
 
 前三條違反時，型別檢查或測試會失敗。
 

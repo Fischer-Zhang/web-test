@@ -97,7 +97,7 @@ def list_grids(db: Session) -> list[dict[str, Any]]:
     rows = (
         db.execute(
             text(
-                "SELECT grid_code, title, subtitle, table_name FROM console_grids "
+                "SELECT grid_code, title, table_name FROM console_grids "
                 "WHERE is_active = 1 AND grid_code NOT IN :excluded ORDER BY title"
             ),
             {"excluded": _EXCLUDED_GRID_CODES},

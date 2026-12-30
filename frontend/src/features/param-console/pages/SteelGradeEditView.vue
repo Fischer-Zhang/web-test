@@ -509,9 +509,9 @@ async function onDiscard(): Promise<void> {
               v-if="detail?.annealing"
               class="page-hint"
             >
-              資料庫自動算出：升溫時數 {{ detail.annealing.heat_hours ?? "—" }} h、
+              自動計算：升溫時數 {{ detail.annealing.heat_hours ?? "—" }} h、
               爐冷時數 {{ detail.annealing.cool_hours ?? "—" }} h、
-              熱處理硬度中心值 {{ detail.annealing.heat_treat_hardness_center ?? "—" }}（存檔後會依新的數值重新計算）
+              熱處理硬度中心值 {{ detail.annealing.heat_treat_hardness_center ?? "—" }}{{ auth.canEdit ? "（儲存後更新）" : "" }}
             </p>
           </template>
         </div>

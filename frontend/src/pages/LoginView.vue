@@ -53,14 +53,9 @@ async function onSubmit(): Promise<void> {
     <div class="login-card">
       <div class="login-brand">
         <span class="name-mark">{{ SITE_NAME.charAt(0) }}</span>
-        <div>
-          <h1 class="login-title">
-            {{ SITE_NAME }}
-          </h1>
-          <p class="login-subtitle">
-            所有功能共用同一組帳號
-          </p>
-        </div>
+        <h1 class="login-title">
+          {{ SITE_NAME }}
+        </h1>
       </div>
       <el-alert
         v-if="notice && !errorMessage"
@@ -150,11 +145,6 @@ async function onSubmit(): Promise<void> {
   font-size: 17px;
   font-weight: 600;
   color: #1a2433;
-}
-.login-subtitle {
-  margin: 4px 0 0;
-  font-size: 12.5px;
-  color: #8a94a6;
 }
 .login-error {
   margin-bottom: 16px;

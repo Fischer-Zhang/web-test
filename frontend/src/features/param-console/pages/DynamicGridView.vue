@@ -45,8 +45,14 @@ import type { SortOrder } from "../utils/sortRows";
 // AppLayout.vue mounts the page anew for every table, so nothing here has to
 // be reset when going from one to the next.
 
+// What somebody who edits one of these tables has to know. Kept here and not in
+// console_grids.subtitle: that text describes another program, with other buttons.
 const HINTS: Record<string, string> = {
   anneal_cus: "只有單一尺寸時，把尺寸填在上限，下限留白。",
+  bar_form: "支數會自動計算，儲存後更新。",
+  coil_form: "件重中間值會自動計算，儲存後更新。",
+  packing: "新增時，代碼接著最後一號編。",
+  prop_items: "新增項目時按同一列的「＋子項目」或「＋同層」，代碼和層級會自動帶入。",
 };
 
 const route = useRoute();
@@ -208,11 +214,10 @@ async function onDiscard(): Promise<void> {
         <div>
           <h2>{{ schema.title }}</h2>
           <p class="page-hint">
-            {{ schema.subtitle }}
             <template v-if="auth.canEdit">
-              有輸入框的欄位可以直接修改，* 為必填；按「儲存」才會寫入資料庫。
+              有輸入框的欄位可以直接修改，* 為必填；改完要按「儲存」。
+              {{ HINTS[gridCode] }}
             </template>
-            {{ HINTS[gridCode] }}
             點「最後修改時間」可以看那一筆的修改紀錄。
           </p>
         </div>

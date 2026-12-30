@@ -75,7 +75,7 @@ function clearAll(): void {
       <div>
         <h2>修改紀錄</h2>
         <p class="page-hint">
-          最新的在最上面，Excel 與網頁的修改都會記在這裡。點「項目」去看那一筆現在的內容。
+          點「項目」看那一筆現在的內容。
         </p>
       </div>
     </div>

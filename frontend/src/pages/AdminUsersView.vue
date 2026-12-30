@@ -155,7 +155,7 @@ async function onRevokeSessions(row: Record<string, unknown>): Promise<void> {
       <div>
         <h2>使用者管理</h2>
         <p class="page-hint">
-          管理登入帳號；停用帳號會同時強制登出該帳號目前所有的登入狀態。
+          停用帳號後，對方會立刻被登出。
         </p>
       </div>
       <div class="page-actions">

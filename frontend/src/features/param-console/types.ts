@@ -52,7 +52,6 @@ export interface ChangeLogPage {
 export interface GridListItem {
   grid_code: string;
   title: string;
-  subtitle: string | null;
   table_name: string;
 }
 
@@ -123,7 +122,6 @@ export interface GridRange {
 export interface GridSchemaResponse {
   grid_code: string;
   title: string;
-  subtitle: string | null;
   fields: GridFieldSchema[];
   /** The columns that say which sizes a row is for: low < size <= high. */
   size_range: GridRange | null;

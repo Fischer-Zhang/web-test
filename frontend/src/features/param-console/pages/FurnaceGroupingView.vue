@@ -39,7 +39,7 @@ function formatRange(min: number, max: number, unit: string): string {
       <div>
         <h2>併爐分組</h2>
         <p class="page-hint">
-          依時數、溫度相近程度，把使用中鋼種的標準退火條件和啟用中的客製退火條件分成可以併爐的組別。
+          時數、溫度相差在容許範圍內的退火條件，會分在同一組。
         </p>
       </div>
     </div>

@@ -66,7 +66,7 @@ const unfinished = computed(() => COUNTED.filter((s) => s !== "built" && catalog
       <div>
         <h2>主控台</h2>
         <p class="page-hint">
-          製程參數系統現況一覽，與 Excel 共用同一份資料庫。點數字可以看明細。
+          點數字可以看明細。
         </p>
       </div>
     </div>

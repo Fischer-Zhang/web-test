@@ -4,6 +4,7 @@ import { useRoute, useRouter } from "vue-router";
 
 import LoadProblem from "@/components/LoadProblem.vue";
 import { useLoad } from "@/composables/useLoad";
+import { useAuthStore } from "@/stores/auth";
 
 import { api } from "../api";
 import TreeCell from "../components/TreeCell.vue";
@@ -28,6 +29,7 @@ const status = computed<CatalogStatus | "">(() => {
   return asked in CATALOG_STATUS ? (asked as CatalogStatus) : "";
 });
 
+const auth = useAuthStore();
 const { loading, problem, load } = useLoad(
   async () => (await api.get<CatalogItem[]>("/prop-catalog")).data,
   (data) => {
@@ -76,7 +78,7 @@ const rowKey = (row: unknown): string => asNode(row).item.item_code;
       <div>
         <h2>管理項目</h2>
         <p class="page-hint">
-          每個性質項目的預設值有沒有建好。點「資料頁面」去看資料，點代碼去改項目本身。
+          點「資料頁面」看資料，點代碼看項目本身。
         </p>
       </div>
       <div class="page-actions">
@@ -278,7 +280,7 @@ const rowKey = (row: unknown): string => asNode(row).item.item_code;
                 </router-link>
                 <span v-else>{{ p.label }}</span>
                 <span
-                  v-if="p.problem"
+                  v-if="p.problem && auth.user?.role === 'admin'"
                   class="link-problem"
                 >：{{ p.problem }}</span>
               </div>

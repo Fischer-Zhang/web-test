@@ -11,17 +11,17 @@ export interface StatusInfo {
 }
 
 export const CATALOG_STATUS: Record<CatalogStatus, StatusInfo> = {
-  built: { label: "已建置", tag: "success", help: "列管的預設值，而且有啟用中的資料。" },
-  empty: { label: "無資料", tag: "warning", help: "已經有頁面，但還沒有啟用中的資料，點「資料頁面」去填。" },
+  built: { label: "已建置", tag: "success", help: "有啟用中的資料。" },
+  empty: { label: "無資料", tag: "warning", help: "還沒有啟用中的資料，點「資料頁面」去填。" },
   missing: {
     label: "未建置",
     tag: "danger",
-    help: "標記為要管理預設值，但還沒有對應的資料表，要由資料庫管理者設定。",
+    help: "還沒有建立資料頁面，請通知系統管理者。",
   },
   broken: {
     label: "設定有誤",
     tag: "danger",
-    help: "對應的資料表或篩選條件有問題，算不出筆數，要由資料庫管理者修正。",
+    help: "這一項的設定有問題，算不出筆數，請通知系統管理者。",
   },
   unmanaged: { label: "有資料（未列管）", tag: "info", help: "有資料，但沒有標記為要管理預設值。" },
   none: { label: "—", tag: "info", help: "" },

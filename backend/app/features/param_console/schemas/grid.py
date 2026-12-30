@@ -8,7 +8,6 @@ from pydantic import BaseModel
 class GridListItem(BaseModel):
     grid_code: str
     title: str
-    subtitle: str | None
     # Lets the pages turn a table name (in change_log, 總覽 and 管理項目) into
     # this title and a link.
     table_name: str
@@ -46,7 +45,6 @@ class GridRange(BaseModel):
 class GridSchemaResponse(BaseModel):
     grid_code: str
     title: str
-    subtitle: str | None
     fields: list[GridFieldSchema]
     size_range: GridRange | None
 

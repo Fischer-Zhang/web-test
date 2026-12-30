@@ -108,7 +108,7 @@ function tolerancesOf({ segment }: ResolvedTolerance): string[] {
       <div>
         <h2>預設值查詢</h2>
         <p class="page-hint">
-          輸入條件，看實際適用哪些預設值；改完資料也可以用這裡確認結果。只查啟用中的設定，空白的條件不限制。
+          只查啟用中的設定，空白的條件不限制。
         </p>
       </div>
     </div>

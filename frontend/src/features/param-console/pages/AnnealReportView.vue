@@ -89,8 +89,7 @@ function onPrint(): void {
         <div>
           <h2>退火規範</h2>
           <p class="page-hint">
-            使用中鋼種的標準條件 {{ report.standard.length }} 筆，啟用中的客製條件
-            {{ report.custom.length }} 筆（{{ custom.products.length }} 個產品）。資料時間：{{ readAt }}。
+            資料時間：{{ readAt }}。
             <span class="on-screen">點鋼種，或客製的溫度、時數、硬度，就到那一筆資料。</span>
           </p>
         </div>

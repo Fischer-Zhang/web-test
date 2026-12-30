@@ -105,7 +105,6 @@ class FieldSpec:
 class GridSpec:
     grid_code: str
     title: str
-    subtitle: str | None
     table_name: str
     from_clause: str
     order_by: str | None
@@ -128,7 +127,7 @@ def load_grid_spec(db: Session, grid_code: str) -> GridSpec:
     grid_row = (
         db.execute(
             text(
-                "SELECT title, subtitle, table_name, from_clause, order_by, key_format, log_name "
+                "SELECT title, table_name, from_clause, order_by, key_format, log_name "
                 "FROM console_grids WHERE grid_code = :gc AND is_active = 1"
             ),
             {"gc": grid_code},
@@ -209,7 +208,6 @@ def load_grid_spec(db: Session, grid_code: str) -> GridSpec:
     spec = GridSpec(
         grid_code=grid_code,
         title=grid_row["title"],
-        subtitle=grid_row["subtitle"],
         table_name=table_name,
         from_clause=grid_row["from_clause"] or f"{table_name} p",
         order_by=grid_row["order_by"],

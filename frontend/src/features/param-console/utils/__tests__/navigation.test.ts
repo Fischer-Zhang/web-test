@@ -10,7 +10,6 @@ const grid = (grid_code: string, title: string, table_name = grid_code): GridLis
   grid_code,
   title,
   table_name,
-  subtitle: null,
 });
 
 const GRIDS = [

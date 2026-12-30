@@ -40,7 +40,6 @@ def get_grid_schema(
     return GridSchemaResponse(
         grid_code=spec.grid_code,
         title=spec.title,
-        subtitle=spec.subtitle,
         size_range=GridRange(low=rule.low, high=rule.high) if rule else None,
         fields=[
             GridFieldSchema(

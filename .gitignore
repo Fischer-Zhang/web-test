@@ -25,6 +25,8 @@ backend/.coverage
 # --- Node / Vite ---
 frontend/node_modules/
 frontend/dist/
+# deploy.ps1's copy of the build before, for going back.
+frontend/dist.previous/
 frontend/.vite/
 npm-debug.log*
 # TypeScript's own incremental-build cache (from `vue-tsc -b`), machine-local.

@@ -172,7 +172,7 @@ demo 網址是 `https://<主機IP>:8444`（這個 IP 必須在上面的站台位
 
 ## 6. 以後 demo 要更新
 
-- 想要讓 demo 的程式碼（功能、畫面）跟上最新開發：在「以系統管理員身分執行」的 PowerShell 跑 `deploy\deploy.ps1` 即可。腳本會偵測這台裝了哪些後端服務，有 `webapp-backend-demo` 就自動重啟它並等它回應 `/api/health`；只有 demo、沒有正式環境的主機也能跑（會略過 alembic，那一步是對正式庫用的）。兩個後端共用同一份 repo 程式碼、同一份 `frontend/dist`，差別只在各自的 `.env*`。
+- 想要讓 demo 的程式碼（功能、畫面）跟上最新開發：在「以系統管理員身分執行」的 PowerShell 跑 `deploy\deploy.ps1` 即可。腳本會偵測這台裝了哪些後端服務，有 `webapp-backend-demo` 就自動重啟它並等它回應 `/api/health`，新版不能啟動時會自動退回舊版（見 `deploy/nssm-setup.md` 的「之後每次更新」）；只有 demo、沒有正式環境的主機也能跑（會略過 alembic，那一步是對正式庫用的）。兩個後端共用同一份 repo 程式碼、同一份 `frontend/dist`，差別只在各自的 `.env*`。
 - demo 的 schema（之後如果有新 migration）腳本**不會**幫你跑：照第 3 步的作法，用 `root` 暫時覆蓋 `DB_USER`／`DB_PASSWORD`、設好 `ENV_FILE` 後手動執行一次，再補 `webapp_demo` 對新表的權限。
 - 想要讓 demo 的「資料」重新對齊正式最新資料：要先刪掉整個 `param_store_demo` 再重建（表已經存在的話，`db/demo_setup.sql` 會報錯）。**登入帳號也存在這個資料庫裡，所以要先備份、重建後再放回去。** 用「以系統管理員身分執行」的 cmd 一行一行執行，上一行成功才跑下一行：
 

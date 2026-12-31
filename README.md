@@ -263,7 +263,7 @@ CI（`.github/workflows/ci.yml`）在每次 push / PR 都會自動跑這些（�
 cd C:\apps\web-test
 .\deploy\deploy.ps1
 ```
-`deploy.ps1` 只會部署 `origin/main` 的內容。
+`deploy.ps1` 只會部署 `origin/main` 的內容，失敗時會自動退回上一次部署成功的版本。
 
 更新後不用清瀏覽器快取：瀏覽器每次開啟都會先確認有沒有新版（`deploy/Caddyfile` 的 `always_current`）。更新當下已經開著的分頁，點到別的頁面時會提示重新載入。
 

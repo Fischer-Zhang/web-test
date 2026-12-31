@@ -89,9 +89,10 @@ caddy run --config Caddyfile
 cd C:\apps\web-test
 .\deploy\deploy.ps1
 ```
-腳本會自動偵測這台裝了哪些後端服務——`webapp-backend`（正式）和／或 `webapp-backend-demo`（demo，見 `deploy/demo-setup.md`）——然後依序：`git fetch` + `git reset --hard origin/main` → pip 更新套件 → alembic（只有裝了正式服務才跑）→ `npm ci` + build → 重啟每個偵測到的服務並等它回應 `/api/health` → `caddy reload`。
+腳本會自動偵測這台裝了哪些後端服務——`webapp-backend`（正式）和／或 `webapp-backend-demo`（demo，見 `deploy/demo-setup.md`）——然後依序：`git fetch` + `git reset --hard origin/main` → pip 更新套件 → 試載入新版後端，確認它能啟動 → alembic（只有裝了正式服務才跑）→ `npm ci` + build → 重啟每個偵測到的服務並等它回應 `/api/health` → `caddy reload`。
 
 - **任何一步失敗就停下來**並印出原因，不會再一路跑到最後還印 done；最後印出 `done: every step succeeded` 才代表每一步都成功。每一步重跑都是安全的，修好原因後直接再跑一次。
+- **失敗時自動退回上一次部署成功的版本**（程式、Python 套件、前端），再印出 `back on the version it had before`。新版後端不能載入時（例如程式寫錯、少了套件或設定），在重啟服務之前就會發現，網站不會中斷；重啟後才沒有回應的，會退回舊版再重啟一次，這段時間網站打不開。印出 `GOING BACK FAILED TOO` 時表示退回也失敗，要馬上到主機上看。已經成功的 migration 不會還原。上一次成功的版本記在主機的 git 標籤 `deployed`，不要刪掉它。
 - **想先看會做什麼、不要動任何東西**：`.\deploy\deploy.ps1 -DryRun`。
 - **主機上改過被 git 追蹤的檔案時，腳本會拒絕執行**，因為 `git reset --hard` 會把那些修改靜靜丟掉。主機專屬的設定請放在 git 忽略的檔案裡（`backend\.env`、`backend\.env.demo`）。確定要丟掉那些修改再加 `-DiscardLocalChanges`。
-- **只有「新增的 migration 要建新表／改欄位」時 alembic 那步才會報權限錯誤**（`webapp_svc` 沒有 DDL 權限，是故意的）：先照第 5 步的作法手動用 `root` 跑一次那個新 migration、補上對新表的權限，再重跑腳本。沒有新 migration 時，這一步只是讀版本表、什麼都不做（所以第 6 步要補 `alembic_version` 的 `SELECT`）。細節見 `deploy/deploy.ps1` 檔頭的註解。
+- **只有「新增的 migration 要建新表／改欄位」時 alembic 那步才會報權限錯誤**（`webapp_svc` 沒有 DDL 權限，是故意的）：先照第 5 步的作法手動用 `root` 跑一次那個新 migration、補上對新表的權限，再重跑腳本。只有這一步失敗時不會退回舊版，因為要用新的程式手動跑那個 migration；網站仍然跑著舊版。沒有新 migration 時，這一步只是讀版本表、什麼都不做（所以第 6 步要補 `alembic_version` 的 `SELECT`）。細節見 `deploy/deploy.ps1` 檔頭的註解。

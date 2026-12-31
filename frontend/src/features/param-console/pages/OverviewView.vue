@@ -3,6 +3,7 @@ import { computed, ref } from "vue";
 import { useRouter } from "vue-router";
 
 import LoadProblem from "@/components/LoadProblem.vue";
+import PageHeader from "@/components/PageHeader.vue";
 import { useLoad } from "@/composables/useLoad";
 import { formatDateTime } from "@/utils/format";
 
@@ -63,14 +64,9 @@ function open(row: unknown): void {
 
 <template>
   <div>
-    <div class="page-header">
-      <div>
-        <h2>總覽</h2>
-        <p class="page-hint">
-          可以搜尋公差、鋼種和客製退火。點一列就到那筆資料。
-        </p>
-      </div>
-    </div>
+    <PageHeader title="總覽">
+      可以搜尋公差、鋼種和客製退火。點一列就到那筆資料。
+    </PageHeader>
 
     <LoadProblem
       :problem="problem"

@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from "vue";
 
 import LoadProblem from "@/components/LoadProblem.vue";
+import PageHeader from "@/components/PageHeader.vue";
 import { useLoad } from "@/composables/useLoad";
 import { isoDate } from "@/utils/format";
 
@@ -62,14 +63,9 @@ const unfinished = computed(() => COUNTED.filter((s) => s !== "built" && catalog
 
 <template>
   <div v-loading="loading">
-    <div class="page-header">
-      <div>
-        <h2>主控台</h2>
-        <p class="page-hint">
-          點數字可以看明細。
-        </p>
-      </div>
-    </div>
+    <PageHeader title="主控台">
+      點數字可以看明細。
+    </PageHeader>
 
     <LoadProblem
       :problem="problem"
@@ -159,7 +155,7 @@ const unfinished = computed(() => COUNTED.filter((s) => s !== "built" && catalog
 }
 /* Explicit steps so a narrow window never leaves one stretched card alone on
    the second row (auto-fit gave 4 + 1 at some widths). */
-@media (max-width: 1000px) {
+@media (max-width: 1024px) {
   .stat-row {
     grid-template-columns: repeat(3, 1fr);
   }

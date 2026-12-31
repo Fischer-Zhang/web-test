@@ -4,6 +4,7 @@ import { computed, onMounted, ref, useTemplateRef } from "vue";
 import { useRoute } from "vue-router";
 
 import LoadProblem from "@/components/LoadProblem.vue";
+import PageHeader from "@/components/PageHeader.vue";
 import SaveProblem from "@/components/SaveProblem.vue";
 import { useLoad } from "@/composables/useLoad";
 import { useUnsavedGuard } from "@/composables/useUnsavedGuard";
@@ -210,20 +211,15 @@ async function onDiscard(): Promise<void> {
       @retry="load"
     />
     <template v-if="schema && !problem">
-      <div class="page-header">
-        <div>
-          <h2>{{ schema.title }}</h2>
-          <p class="page-hint">
-            <template v-if="auth.canEdit">
-              有輸入框的欄位可以直接修改，* 為必填；改完要按「儲存」。
-              {{ HINTS[gridCode] }}
-            </template>
-            點「最後修改時間」可以看那一筆的修改紀錄。
-          </p>
-        </div>
-        <div
+      <PageHeader :title="schema.title">
+        <template v-if="auth.canEdit">
+          有輸入框的欄位可以直接修改，* 為必填；改完要按「儲存」。
+          {{ HINTS[gridCode] }}
+        </template>
+        點「最後修改時間」可以看那一筆的修改紀錄。
+        <template
           v-if="auth.canEdit"
-          class="page-actions"
+          #actions
         >
           <el-button @click="addRow">
             新增一列
@@ -242,8 +238,8 @@ async function onDiscard(): Promise<void> {
           >
             {{ changes ? `儲存（${changes}）` : "儲存" }}
           </el-button>
-        </div>
-      </div>
+        </template>
+      </PageHeader>
 
       <SaveProblem
         :problem="saveProblem"

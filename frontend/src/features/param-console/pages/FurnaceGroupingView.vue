@@ -2,6 +2,7 @@
 import { onMounted, ref } from "vue";
 
 import LoadProblem from "@/components/LoadProblem.vue";
+import PageHeader from "@/components/PageHeader.vue";
 import { useLoad } from "@/composables/useLoad";
 
 import { api } from "../api";
@@ -35,14 +36,9 @@ function formatRange(min: number, max: number, unit: string): string {
 
 <template>
   <div v-loading="loading">
-    <div class="page-header">
-      <div>
-        <h2>併爐分組</h2>
-        <p class="page-hint">
-          時數、溫度相差在容許範圍內的退火條件，會分在同一組。
-        </p>
-      </div>
-    </div>
+    <PageHeader title="併爐分組">
+      時數、溫度相差在容許範圍內的退火條件，會分在同一組。
+    </PageHeader>
 
     <div class="surface-card filter-card">
       <div class="filter-bar">

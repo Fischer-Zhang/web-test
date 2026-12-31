@@ -4,6 +4,7 @@ import { computed, onMounted, reactive, ref } from "vue";
 
 import { apiClient } from "@/api/client";
 import LoadProblem from "@/components/LoadProblem.vue";
+import PageHeader from "@/components/PageHeader.vue";
 import SaveProblem from "@/components/SaveProblem.vue";
 import { useLoad } from "@/composables/useLoad";
 import { useAuthStore } from "@/stores/auth";
@@ -151,22 +152,17 @@ async function onRevokeSessions(row: Record<string, unknown>): Promise<void> {
 
 <template>
   <div v-loading="loading">
-    <div class="page-header">
-      <div>
-        <h2>使用者管理</h2>
-        <p class="page-hint">
-          停用帳號後，對方會立刻被登出。
-        </p>
-      </div>
-      <div class="page-actions">
+    <PageHeader title="使用者管理">
+      停用帳號後，對方會立刻被登出。
+      <template #actions>
         <el-button
           type="primary"
           @click="openCreateDialog"
         >
           新增使用者
         </el-button>
-      </div>
-    </div>
+      </template>
+    </PageHeader>
 
     <LoadProblem
       :problem="problem"

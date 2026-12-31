@@ -92,7 +92,7 @@ frontend/src/
       router.ts          這個功能的入口：名稱、頁面和網址
       pages/             每個頁面一個檔案
       utils/             頁面背後的規則（什麼算修改、要送出什麼），純函式，可單元測試
-  其他資料夾              所有功能共用：登入、入口頁、使用者管理、外框與選單、未存保護
+  其他資料夾              所有功能共用：登入、入口頁、使用者管理、外框與選單、頁面標題、未存保護
 db/                 業務規則文件、資料庫結構參考、種子資料、要用 root 執行的 SQL
 deploy/             Windows 主機佈署用的 Caddyfile、deploy.ps1、安裝步驟
 .github/            CI（lint + typecheck + test，兩邊都有）
@@ -203,6 +203,25 @@ CI（`.github/workflows/ci.yml`）在每次 push / PR 都會自動跑這些（�
    </template>
    ```
 
+   每一頁的最上面用共用的 `PageHeader`，標題、說明和按鈕才會和其他頁面排得一樣：
+
+   ```vue
+   <script setup lang="ts">
+   import PageHeader from "@/components/PageHeader.vue";
+   </script>
+
+   <template>
+     <div>
+       <PageHeader title="品質報表">
+         這一頁怎麼用。不需要說明就不寫。
+         <template #actions>
+           <el-button>匯出</el-button>
+         </template>
+       </PageHeader>
+     </div>
+   </template>
+   ```
+
 2. **後端**：`backend/app/features/quality_report/`，放一個空的 `__init__.py` 和 `router.py`
 
    ```python
@@ -223,11 +242,12 @@ CI（`.github/workflows/ci.yml`）在每次 push / PR 都會自動跑這些（�
 - **功能之間不能互相引用**，共用的程式也不能引用某個功能。兩個功能都要用的，搬到共用的部分。
 - **頁面名稱以功能代號開頭**，例如 `quality-report.home`。
 - **自己的資料表**用 `app.db.base.Base`，名稱以 `app_quality_report_` 開頭。不是 `app_` 開頭的表，Alembic 一律不處理；Excel 在用的表也不能用 migration 改。
+- **視窗變窄時**，版面只在 1200、1024、640 px 這三個寬度改變，寫法是 `@media (max-width: 1024px)`。各個寬度會變什麼，寫在 `frontend/src/style.css` 最上面。
 - **權限**：功能的 API 一律要登入。會改資料的要自己加上 `require_role(...)`（在 `app/api/deps.py`）。角色目前是全站共用的，還不能依功能分開設定。
 - **業務規則**寫在自己資料夾的 `README.md`。`db/business-rules.md` 只寫預設值參數主控台和登入。
 - **網頁上的文字只寫使用方法**：怎麼操作、改了會怎樣、為什麼查不到。開發的備註寫在程式註解或文件裡。
 
-前三條違反時，型別檢查或測試會失敗。
+前四條違反時，型別檢查或測試會失敗。
 
 ### 改動的流程
 

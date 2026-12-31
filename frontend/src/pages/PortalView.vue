@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 
+import PageHeader from "@/components/PageHeader.vue";
 import { features } from "@/router/features";
 import { useAuthStore } from "@/stores/auth";
 
@@ -29,9 +30,7 @@ const sections = computed(() => [
       :key="section.title"
       class="section"
     >
-      <div class="page-header">
-        <h2>{{ section.title }}</h2>
-      </div>
+      <PageHeader :title="section.title" />
       <div class="cards">
         <router-link
           v-for="card in section.cards"

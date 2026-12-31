@@ -3,6 +3,7 @@ import { computed, ref } from "vue";
 import { useRouter } from "vue-router";
 
 import LoadProblem from "@/components/LoadProblem.vue";
+import PageHeader from "@/components/PageHeader.vue";
 import { useLoad } from "@/composables/useLoad";
 import { useAuthStore } from "@/stores/auth";
 import { formatDateTime } from "@/utils/format";
@@ -42,16 +43,11 @@ function open(row: unknown): void {
 
 <template>
   <div>
-    <div class="page-header">
-      <div>
-        <h2>鋼種清單</h2>
-        <p class="page-hint">
-          點一列就到該鋼種的頁面，{{ auth.canEdit ? "在那裡修改" : "可以看到" }}化學成分與標準退火條件。
-        </p>
-      </div>
-      <div
+    <PageHeader title="鋼種清單">
+      點一列就到該鋼種的頁面，{{ auth.canEdit ? "在那裡修改" : "可以看到" }}化學成分與標準退火條件。
+      <template
         v-if="auth.canEdit"
-        class="page-actions"
+        #actions
       >
         <el-button
           type="primary"
@@ -59,8 +55,8 @@ function open(row: unknown): void {
         >
           新增鋼種
         </el-button>
-      </div>
-    </div>
+      </template>
+    </PageHeader>
 
     <LoadProblem
       :problem="problem"

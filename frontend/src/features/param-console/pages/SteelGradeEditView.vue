@@ -4,6 +4,7 @@ import { computed, h, onMounted, ref, useTemplateRef } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import LoadProblem from "@/components/LoadProblem.vue";
+import PageHeader from "@/components/PageHeader.vue";
 import SaveProblem from "@/components/SaveProblem.vue";
 import { useLoad } from "@/composables/useLoad";
 import { useUnsavedGuard } from "@/composables/useUnsavedGuard";
@@ -219,24 +220,19 @@ async function onDiscard(): Promise<void> {
       @retry="load"
     />
     <template v-if="ready && !problem">
-      <div class="page-header">
-        <div>
-          <h2>{{ isNew ? "新增鋼種" : `鋼種 ${loaded?.basic.name}` }}</h2>
-          <p class="page-hint">
-            <template v-if="detail">
-              最後修改：{{ detail.updated_by }}，
-              <HistoryLink
-                table="steel_grades"
-                :record-key="detail.name"
-                :at="detail.updated_at"
-              />
-            </template>
-            <template v-else>
-              * 為必填；化學成分至少要填一個元素。
-            </template>
-          </p>
-        </div>
-        <div class="page-actions">
+      <PageHeader :title="isNew ? '新增鋼種' : `鋼種 ${loaded?.basic.name}`">
+        <template v-if="detail">
+          最後修改：{{ detail.updated_by }}，
+          <HistoryLink
+            table="steel_grades"
+            :record-key="detail.name"
+            :at="detail.updated_at"
+          />
+        </template>
+        <template v-else>
+          * 為必填；化學成分至少要填一個元素。
+        </template>
+        <template #actions>
           <el-button @click="router.push({ name: 'param-console.steel-grades' })">
             返回清單
           </el-button>
@@ -256,8 +252,8 @@ async function onDiscard(): Promise<void> {
               {{ changes && !isNew ? `儲存（${changes}）` : "儲存" }}
             </el-button>
           </template>
-        </div>
-      </div>
+        </template>
+      </PageHeader>
 
       <SaveProblem
         :problem="saveProblem"
@@ -544,7 +540,7 @@ async function onDiscard(): Promise<void> {
 .starts-row {
   grid-column-start: 1;
 }
-@media (max-width: 1000px) {
+@media (max-width: 1024px) {
   .form-grid {
     grid-template-columns: repeat(2, 1fr);
   }

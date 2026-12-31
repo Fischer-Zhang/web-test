@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import LoadProblem from "@/components/LoadProblem.vue";
+import PageHeader from "@/components/PageHeader.vue";
 import { useLoad } from "@/composables/useLoad";
 import { useAuthStore } from "@/stores/auth";
 
@@ -74,19 +75,14 @@ const rowKey = (row: unknown): string => asNode(row).item.item_code;
 
 <template>
   <div v-loading="loading">
-    <div class="page-header">
-      <div>
-        <h2>管理項目</h2>
-        <p class="page-hint">
-          點「資料頁面」看資料，點代碼看項目本身。
-        </p>
-      </div>
-      <div class="page-actions">
+    <PageHeader title="管理項目">
+      點「資料頁面」看資料，點代碼看項目本身。
+      <template #actions>
         <router-link :to="{ name: 'param-console.grid-detail', params: { code: 'prop_items' } }">
           <el-button>性質項目維護</el-button>
         </router-link>
-      </div>
-    </div>
+      </template>
+    </PageHeader>
 
     <LoadProblem
       :problem="problem"
@@ -312,7 +308,14 @@ const rowKey = (row: unknown): string => asNode(row).item.item_code;
   gap: 12px;
   margin-bottom: 12px;
 }
-@media (max-width: 800px) {
+/* The first one has the longest text. Still in one row: the table below needs
+   the height. */
+@media (max-width: 1024px) {
+  .status-tiles {
+    grid-template-columns: auto repeat(4, 1fr);
+  }
+}
+@media (max-width: 640px) {
   .status-tiles {
     grid-template-columns: repeat(2, 1fr);
   }

@@ -111,7 +111,7 @@ async function onLogout(): Promise<void> {
 }
 /* Not enough header width for the name too: keep avatar + role (the full
    name is in the chip's tooltip). */
-@media (max-width: 1150px) {
+@media (max-width: 1200px) {
   .user-name {
     display: none;
   }

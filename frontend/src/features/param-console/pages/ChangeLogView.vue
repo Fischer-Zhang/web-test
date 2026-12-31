@@ -2,6 +2,7 @@
 import { computed, ref } from "vue";
 
 import LoadProblem from "@/components/LoadProblem.vue";
+import PageHeader from "@/components/PageHeader.vue";
 import { useLoad } from "@/composables/useLoad";
 
 import { api } from "../api";
@@ -71,14 +72,9 @@ function clearAll(): void {
 
 <template>
   <div>
-    <div class="page-header">
-      <div>
-        <h2>修改紀錄</h2>
-        <p class="page-hint">
-          點「項目」看那一筆現在的內容。
-        </p>
-      </div>
-    </div>
+    <PageHeader title="修改紀錄">
+      點「項目」看那一筆現在的內容。
+    </PageHeader>
 
     <LoadProblem
       :problem="problem"

@@ -4,6 +4,7 @@ import { computed, h, onMounted, ref, useTemplateRef } from "vue";
 import { useRoute } from "vue-router";
 
 import LoadProblem from "@/components/LoadProblem.vue";
+import PageHeader from "@/components/PageHeader.vue";
 import SaveProblem from "@/components/SaveProblem.vue";
 import { useLoad } from "@/composables/useLoad";
 import { useUnsavedGuard } from "@/composables/useUnsavedGuard";
@@ -229,20 +230,15 @@ async function onDiscard(): Promise<void> {
       @retry="load"
     />
     <template v-if="processStates.length && !problem">
-      <div class="page-header">
-        <div>
-          <h2>公差清單</h2>
-          <p class="page-hint">
-            尺寸範圍是「下界 &lt; 尺寸 ≤ 上界」，同一組（形狀＋參數）的範圍不可重疊。
-            <template v-if="auth.canEdit">
-              要把一段切成兩段，用「插入分段點」；要接成一段，用該列的「合併」。
-            </template>
-            點「最後修改時間」可以看那一段的修改紀錄。
-          </p>
-        </div>
-        <div
+      <PageHeader title="公差清單">
+        尺寸範圍是「下界 &lt; 尺寸 ≤ 上界」，同一組（形狀＋參數）的範圍不可重疊。
+        <template v-if="auth.canEdit">
+          要把一段切成兩段，用「插入分段點」；要接成一段，用該列的「合併」。
+        </template>
+        點「最後修改時間」可以看那一段的修改紀錄。
+        <template
           v-if="auth.canEdit"
-          class="page-actions"
+          #actions
         >
           <el-button
             :disabled="saving || groups.length === 0"
@@ -267,8 +263,8 @@ async function onDiscard(): Promise<void> {
           >
             {{ changes ? `儲存變更（${changes}）` : "儲存變更" }}
           </el-button>
-        </div>
-      </div>
+        </template>
+      </PageHeader>
 
       <el-alert
         v-if="focusMissing"

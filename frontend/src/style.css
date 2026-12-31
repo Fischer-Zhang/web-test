@@ -2,6 +2,19 @@
   box-sizing: border-box;
 }
 
+/* ---------------------------------------------------------------------
+   The window widths at which the layout changes, the same three everywhere:
+
+     1200px  the header closes up and leaves out the user's name
+     1024px  a tablet or half a screen: the menu goes below the site's name, a
+             page's hint below its buttons, and what is side by side gets
+             fewer columns
+      640px  a phone: tiles in twos
+
+   A media query can't read a variable, so the numbers are written out where
+   they are needed. src/__tests__/style.test.ts fails on any other width.
+   --------------------------------------------------------------------- */
+
 /* `html:root`, not `:root`: Element Plus sets the same variables on :root in
    stylesheets that are loaded after this one, so a selector of equal weight
    lost, and the theme below never showed. */
@@ -49,40 +62,14 @@ body {
 
 /* ---------------------------------------------------------------------
    Shared page-layout utilities. Every page rendered inside AppLayout.vue
-   uses these instead of redefining near-identical "title + hint" and
-   "white card on grey canvas" CSS per component.
+   uses these instead of redefining near-identical "grey hint" and "white
+   card on grey canvas" CSS per component. The title, hint and buttons at the
+   top of a page are a component of their own: components/PageHeader.vue.
    --------------------------------------------------------------------- */
-.page-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 16px;
-  margin-bottom: 20px;
-}
-.page-header h2 {
-  margin: 0 0 4px;
-  font-size: 19px;
-  font-weight: 600;
-  color: #1a2433;
-}
 .page-hint {
   margin: 0;
   color: #8a94a6;
   font-size: 13px;
-}
-.page-actions {
-  display: flex;
-  gap: 8px;
-  flex-shrink: 0;
-  padding-top: 2px;
-}
-/* A title + hint next to a row of buttons: once there is no room for both,
-   let the buttons drop under the text instead of squeezing the hint into a
-   narrow column. */
-@media (max-width: 900px) {
-  .page-header {
-    flex-wrap: wrap;
-  }
 }
 
 .surface-card {
@@ -302,12 +289,11 @@ select.plain-input {
 
 /* ---------------------------------------------------------------------
    Printing a report page (see AnnealReportView.vue's 列印 button): hide
-   navigation chrome and page-level action buttons, keep only the actual
-   report content.
+   navigation chrome, keep only the actual report content. The page's buttons
+   are left out by PageHeader.vue.
    --------------------------------------------------------------------- */
 @media print {
-  .app-header,
-  .page-actions {
+  .app-header {
     display: none !important;
   }
   body,

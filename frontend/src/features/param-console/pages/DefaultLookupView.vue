@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from "vue";
 
 import LoadProblem from "@/components/LoadProblem.vue";
+import PageHeader from "@/components/PageHeader.vue";
 import { useLoad } from "@/composables/useLoad";
 
 import { api } from "../api";
@@ -104,14 +105,9 @@ function tolerancesOf({ segment }: ResolvedTolerance): string[] {
 
 <template>
   <div>
-    <div class="page-header">
-      <div>
-        <h2>預設值查詢</h2>
-        <p class="page-hint">
-          只查啟用中的設定，空白的條件不限制。
-        </p>
-      </div>
-    </div>
+    <PageHeader title="預設值查詢">
+      只查啟用中的設定，空白的條件不限制。
+    </PageHeader>
 
     <LoadProblem
       :problem="listsProblem"
@@ -417,7 +413,7 @@ function tolerancesOf({ segment }: ResolvedTolerance): string[] {
 .whole-row {
   grid-column: 1 / -1;
 }
-@media (max-width: 1000px) {
+@media (max-width: 1024px) {
   .answers {
     grid-template-columns: minmax(0, 1fr);
   }

@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from "vue";
 import type { RouteLocationRaw } from "vue-router";
 
 import LoadProblem from "@/components/LoadProblem.vue";
+import PageHeader from "@/components/PageHeader.vue";
 import { useLoad } from "@/composables/useLoad";
 import { formatDateTime } from "@/utils/format";
 
@@ -85,23 +86,18 @@ function onPrint(): void {
       v-if="report && !problem"
       class="report"
     >
-      <div class="page-header">
-        <div>
-          <h2>退火規範</h2>
-          <p class="page-hint">
-            資料時間：{{ readAt }}。
-            <span class="on-screen">點鋼種，或客製的溫度、時數、硬度，就到那一筆資料。</span>
-          </p>
-        </div>
-        <div class="page-actions">
+      <PageHeader title="退火規範">
+        資料時間：{{ readAt }}。
+        <span class="on-screen">點鋼種，或客製的溫度、時數、硬度，就到那一筆資料。</span>
+        <template #actions>
           <el-button
             type="primary"
             @click="onPrint"
           >
             列印（A4 橫向）
           </el-button>
-        </div>
-      </div>
+        </template>
+      </PageHeader>
 
       <div class="surface-card section">
         <h3>一、公司退火規範</h3>
